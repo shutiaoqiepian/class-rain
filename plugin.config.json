@@ -1,0 +1,36 @@
+{
+  "school": "海口市第四中学高中部",
+  "latitude": 20.0293,
+  "longitude": 110.3711,
+  "timezone": "Asia/Shanghai",
+  "forecast_mode": "conservative",
+  "watch_threshold": 40,
+  "alert_threshold": 70,
+  "thunder_cape": 800,
+  "short_heavy_mmh": 20,
+  "school_hours": [
+    [
+      7.167,
+      11.917
+    ],
+    [
+      14.5,
+      17.833
+    ],
+    [
+      19,
+      22
+    ]
+  ],
+  "refresh_minutes": 30,
+  "fetch_timeout_seconds": 6,
+  "fetch_retry_seconds": 120,
+  "staleHours": 6,
+  "barWidth": 240,
+  "barHeight": 68,
+  "viewportWidth": 768,
+  "forecast_model": "ecmwf_ifs025",
+  "forecast_model_fallback": "best_match",
+  "model_fallback_after_seconds": 15,
+  "forecast_models": "ecmwf_ifs025,gfs_seamless"
+}
