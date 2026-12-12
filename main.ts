@@ -1,4 +1,3 @@
-// @ts-nocheck
 "use strict";
 /**
  * class-rain —— 班级降水预报 · 公告栏插件
@@ -61,14 +60,14 @@ const DEFAULTS = {
   alarm_cache_minutes: 180,
 };
 
-const MODE_THRESHOLDS = {
+const MODE_THRESHOLDS: Record<string, number[]> = {
   conservative: [40, 70],
   standard: [30, 60],
   sensitive: [25, 50],
 };
 
 function loadConfig() {
-  const cfg = Object.assign({}, DEFAULTS);
+  const cfg: any = Object.assign({}, DEFAULTS);
   let cfgErr = "";
   const candidates = [
     path.join(__dirname, "plugin.config.json"),
@@ -79,7 +78,7 @@ function loadConfig() {
       const raw = JSON.parse(fs.readFileSync(p, "utf8"));
       for (const k of Object.keys(raw)) if (k in DEFAULTS) cfg[k] = raw[k];
       break;
-    } catch (e) { cfgErr = String((e && e.message) || e); }
+    } catch (e: any) { cfgErr = String((e && e.message) || e); }
   }
   if (cfgErr) safeLog("warn", "配置文件读取失败，已回退默认值：" + cfgErr);
   const mode = String(cfg.forecast_mode || "conservative");
@@ -93,13 +92,13 @@ function loadConfig() {
 }
 
 /* ------------------------------------------------------------------ 状态 */
-let annoRef = null;
-let config = null;
+let annoRef: any = null;
+let config: any = null;
 let destroyed = false;
 
-let days = null;
-let banner = null;
-let health = { label: "正在取数…", color: "#7c8fa3", tone: "warn" };
+let days: any = null;
+let banner: any = null;
+let health: { label: string; short: string; color: string; tone: string } = { label: "正在取数…", short: "失败", color: "#7c8fa3", tone: "warn" };
 let fetchedAt = "";
 let source = "";
 /* A-1 / A-2（2026-12-06）：留证——这次实际用的模型 id、实际请求的完整网址 */
@@ -109,38 +108,38 @@ let lastError = "";
 /* DATA-002（2026-12-06）：区分「实时 / 缓存 / 过期缓存 / 无数据」四态。
    原来 healthOf() 只判有没有数据，过期缓存会落进绿色「实时数据」分支。 */
 let dataKind = "none";      /* live | cache | stale | none */
-let cacheAgeH = null;
+let cacheAgeH: number | null = null;
 let alarmNote = "";         /* ROBUST-001：预警获取失败时的界面提示 */
-let alarm = [];
+let alarm: any[] = [];
 let alarmAt = 0;
 let viewDay = 0;
 
-let barEl = null, styleEl = null, maskEl = null, panelEl = null, infoEl = null;
-let mountedGen = -1, mountedSession = null, mountToken = 0;
-let unbindBar = null, unbindMask = null, unbindInfo = null, unbindPanel = [];
+let barEl: any = null, styleEl: any = null, maskEl: any = null, panelEl: any = null, infoEl: any = null;
+let mountedGen = -1, mountedSession: any = null, mountToken = 0;
+let unbindBar: any = null, unbindMask: any = null, unbindInfo: any = null, unbindPanel: any[] = [];
 /* 主程序事件订阅的取消函数（anno.events.on 返回同步函数），destroy 时统一取消 */
-let offHostEvents = [];
+let offHostEvents: any[] = [];
 let panelOpen = false, infoOpen = false;
 /* ROBUST-003：双击/连击时第二次点击会在 panelOpen 变 true 之前进来，插出第二个面板 */
 let openingPanel = false;
 /* 幽灵点击防护：面板刚插入时，正在途中的那次点击会被新订阅的监听器再收到一遍，
    表现为「点一下摘要条，面板自己又切了一次天」。冷却期内一律忽略。 */
 let panelGuardUntil = 0;
-let pollTimer = null;
-let obsTimer = null;      /* R0：首次观测回填的延迟定时器 */
-let obsInterval = null;   /* R0：每 6 小时一次的观测回填 */
+let pollTimer: any = null;
+let obsTimer: any = null;      /* R0：首次观测回填的延迟定时器 */
+let obsInterval: any = null;   /* R0：每 6 小时一次的观测回填 */
 let lastObsBackfillAt = 0;
 
-function safeLog(level, msg) {
+function safeLog(level: string, msg: string) {
   try {
     if (annoRef && annoRef.logger && typeof annoRef.logger[level] === "function") {
       annoRef.logger[level]("[class-rain] " + msg);
     }
-  } catch (e) { /* 日志失败不影响主流程 */ }
+  } catch (e: any) { /* 日志失败不影响主流程 */ }
 }
 
 function readyState() {
-  try { return annoRef.mainwindow.webview.readyState; } catch (e) { return null; }
+  try { return annoRef.mainwindow.webview.readyState; } catch (e: any) { return null; }
 }
 function mountAllowed() {
   const st = readyState();
@@ -197,12 +196,12 @@ function recordForecasts() {
   try {
     const n = H.recordDay(days, config, { model: model, source: source, fetchedAt: fetchedAt });
     if (n > 0) safeLog("info", "预报历史记录 +" + n + " 小时（累计 " + H.stats().total + "）");
-  } catch (e) { safeLog("warn", "预报历史记录失败：" + String(e && e.message)); }
+  } catch (e: any) { safeLog("warn", "预报历史记录失败：" + String(e && e.message)); }
 }
 
 /* R0：用 Open-Meteo Archive API 回填过去 72~24 小时真观测。失败静默，绝不碰降水主流程。 */
 const OBS_BACKFILL_INTERVAL_MS = 6 * 3600 * 1000;
-async function backfillObservations(force) {
+async function backfillObservations(force?: boolean) {
   if (destroyed) return;
   if (!force && Date.now() - lastObsBackfillAt < OBS_BACKFILL_INTERVAL_MS) return;
   lastObsBackfillAt = Date.now();
@@ -213,12 +212,12 @@ async function backfillObservations(force) {
       const n = H.mergeObs(obs);
       safeLog("info", "观测回填 " + obs.length + " 小时，命中历史 " + n + " 条（已回填累计 " + H.stats().observed + "）");
     }
-  } catch (e) {
+  } catch (e: any) {
     safeLog("warn", "观测回填失败（不影响预报）：" + String(e && e.message));
   }
 }
 
-let refreshPromise = null;
+let refreshPromise: any = null;
 
 function refresh() {
   if (refreshPromise) return refreshPromise;
@@ -232,8 +231,8 @@ async function doRefresh() {
   if (destroyed) return;
   safeLog("info", "开始取数");
   try {   /* ROBUST-008：整条刷新链路兜住异常，避免 unhandled rejection */
-  const res = await N.fetchWeather(config, function (round, sec) {
-    health = { label: "正在重试取数 · 第 " + round + " 轮 · " + sec + " 秒", color: "#a85000", tone: "warn" };
+  const res = await N.fetchWeather(config, function (round: number, sec: number) {
+    health = { label: "正在重试取数 · 第 " + round + " 轮 · " + sec + " 秒", short: "失败", color: "#a85000", tone: "warn" };
     void paintBar();
   });
 
@@ -278,15 +277,15 @@ async function doRefresh() {
   recordForecasts();   /* R0：记录历史，失败静默 */
   await paintBar();
   if (panelOpen) await renderPanel();
-  } catch (e) {
+  } catch (e: any) {
     safeLog("warn", "取数流程异常：" + String(e && e.message));
-    health = { label: "取数异常 · 稍后自动重试", color: "#a85000", tone: "warn" };
+    health = { label: "取数异常 · 稍后自动重试", short: "失败", color: "#a85000", tone: "warn" };
     try { await paintBar(); } catch (e2) { /* ignore */ }
   }
 }
 
 /* ------------------------------------------------------------------ 气象预警（失败静默） */
-async function refreshAlarm(force) {
+async function refreshAlarm(force?: boolean) {
   if (!config.alarm_enabled) return;
   if (!force && Date.now() - alarmAt < 20 * 60000) return;
   try {
@@ -309,8 +308,8 @@ async function refreshAlarm(force) {
     alarmNote = "";   /* ROBUST-001：取数成功，撤掉失败提示 */
     A.saveCache(alarm);
     safeLog("info", "气象预警 " + alarm.length + " 条" +
-      (alarm.length ? "：" + alarm.map(function (a) { return a.level + a.signal; }).join("、") : ""));
-  } catch (e) {
+      (alarm.length ? "：" + alarm.map(function (a: any) { return a.level + a.signal; }).join("、") : ""));
+  } catch (e: any) {
     safeLog("warn", "预警获取失败（不影响降水）：" + String(e && e.message));
     /* ROBUST-001：旧预警保留（上面 try 里失败时不会覆盖），这里只在完全为空时兜底读缓存，
        并在界面上说清楚「这是上次的预警」——否则学生会以为今天没有预警。 */
@@ -328,9 +327,9 @@ async function refreshAlarm(force) {
 }
 
 /** ROBUST-001：把时间戳写成「HH:MM」，用于「显示的是上次预警（10:25）」 */
-function alarmTimeText(ms) {
+function alarmTimeText(ms: number) {
   const d = new Date(ms);
-  const p = n => String(n).padStart(2, "0");
+  const p = (n: number) => String(n).padStart(2, "0");
   return p(d.getMonth() + 1) + "月" + p(d.getDate()) + "日 " + p(d.getHours()) + ":" + p(d.getMinutes());
 }
 
@@ -353,16 +352,16 @@ async function clearBodyPadding() {
       await body.setStyle("padding-bottom", "0px");
       safeLog("info", "清掉历史遗留的 body padding-bottom:76px");
     }
-  } catch (e) { safeLog("warn", "清理 body 内边距失败：" + String(e && e.message)); }
+  } catch (e: any) { safeLog("warn", "清理 body 内边距失败：" + String(e && e.message)); }
 }
 
 async function unmount() {
   /* COMPAT-002：unmount 时如果数据说明还开着，这条订阅也要退掉 */
   const offs = [unbindBar, unbindMask, unbindInfo].concat(unbindPanel);
-  for (const off of offs) { if (off) { try { await off(); } catch (e) { /* ignore */ } } }
+  for (const off of offs) { if (off) { try { await off(); } catch (e: any) { /* ignore */ } } }
   unbindBar = null; unbindMask = null; unbindInfo = null; unbindPanel = [];
   const els = [infoEl, panelEl, maskEl, barEl, styleEl];
-  for (const el of els) { if (el) { try { await el.remove(); } catch (e) { /* ignore */ } } }
+  for (const el of els) { if (el) { try { await el.remove(); } catch (e: any) { /* ignore */ } } }
   infoEl = panelEl = maskEl = barEl = styleEl = null;
   panelOpen = false; infoOpen = false;
   mountedGen = -1; mountedSession = null;
@@ -391,7 +390,7 @@ async function paintBar() {
       const wx = W.weatherOf((days && days[0]) || null, config);
       await ico.setInnerHTML(U.wxIconHtml(wx));
     }
-  } catch (e) { safeLog("warn", "刷新摘要条文字失败：" + String(e && e.message)); }
+  } catch (e: any) { safeLog("warn", "刷新摘要条文字失败：" + String(e && e.message)); }
 }
 
 async function mount() {
@@ -405,7 +404,7 @@ async function mount() {
   const dom = annoRef.mainwindow.webview.dom;
   let root;
   try { root = await dom.getRoot(); }
-  catch (e) { safeLog("warn", "拿不到公告页根节点：" + String(e && e.message)); return; }
+  catch (e: any) { safeLog("warn", "拿不到公告页根节点：" + String(e && e.message)); return; }
   if (token !== mountToken || !mountAllowed()) return;
 
   try {
@@ -429,7 +428,7 @@ async function mount() {
     await bar.setInnerHTML(U.barMarkup({ banner: banner, health: health, days: days }, nowHour()));
 
     if (token !== mountToken || !mountAllowed()) {
-      try { await style.remove(); } catch (e) { /* ignore */ }
+      try { await style.remove(); } catch (e: any) { /* ignore */ }
       styleEl = null;
       return;
     }
@@ -447,7 +446,7 @@ async function mount() {
     mountedGen = st.pageGeneration;
     mountedSession = st.sessionId;
     safeLog("info", "摘要条已挂载 pageGeneration=" + st.pageGeneration + " 数据源=" + (source || "缓存"));
-  } catch (e) {
+  } catch (e: any) {
     safeLog("error", "挂载摘要条失败：" + String(e && e.message));
     await unmount();
   }
@@ -475,33 +474,33 @@ async function renderPanel() {
   if (!panelEl || !days) return;
   try {
     const offs = unbindPanel.slice();
-    for (const off of offs) { try { await off(); } catch (e) { /* ignore */ } }
+    for (const off of offs) { try { await off(); } catch (e: any) { /* ignore */ } }
     unbindPanel = [];
     const data = panelData();
     await panelEl.setInnerHTML(U.panelMarkup(data, config, nowHour()));
     if (destroyed || !annoRef || !panelEl) return;
     panelGuardUntil = Date.now() + 500;
     await bindPanel();
-  } catch (e) { safeLog("warn", "重绘面板失败：" + String(e && e.message)); }
+  } catch (e: any) { safeLog("warn", "重绘面板失败：" + String(e && e.message)); }
 }
 
 /* ------------------------------ 展开页 10 分钟自动关闭 ------------------------------ */
 const AUTO_CLOSE_MS = 10 * 60 * 1000;
-let autoCloseTimer = null, autoCloseEnd = 0, autoCloseLeft = 0;
+let autoCloseTimer: any = null, autoCloseEnd = 0, autoCloseLeft = 0;
 
-function autoLeftText(ms) {
+function autoLeftText(ms: number) {
   const sec = Math.max(0, Math.ceil(ms / 1000));
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return m + ":" + String(s).padStart(2, "0") + " 后自动关闭";
 }
 
-async function paintAutoLeft(ms) {
+async function paintAutoLeft(ms: number) {
   try {
     const dom = annoRef.mainwindow.webview.dom;
     const el = await dom.querySelector("#crp-auto");
     if (el) await el.setTextContent(autoLeftText(ms));
-  } catch (e) { /* 面板已重绘/关闭，忽略 */ }
+  } catch (e: any) { /* 面板已重绘/关闭，忽略 */ }
 }
 
 function autoCloseStop() {
@@ -510,7 +509,7 @@ function autoCloseStop() {
   autoCloseEnd = 0;
 }
 
-function autoCloseStart(ms) {
+function autoCloseStart(ms: number) {
   autoCloseStop();
   autoCloseEnd = Date.now() + (ms > 0 ? ms : AUTO_CLOSE_MS);
   autoCloseLeft = autoCloseEnd - Date.now();
@@ -530,16 +529,16 @@ function autoCloseStart(ms) {
 
 async function bindPanel() {
   const dom = annoRef.mainwindow.webview.dom;
-  const attach = async function (sel, fn) {
+  const attach = async function (sel: string, fn: any) {
     try {
       const el = await dom.querySelector(sel);
       if (!el) return;
-      const wrapped = function (ev) {
+      const wrapped = function (ev: any) {
         if (Date.now() < panelGuardUntil) return;   // 幽灵点击：丢弃
         return fn(ev);
       };
       unbindPanel.push(await el.addEventListener("click", wrapped));
-    } catch (e) { /* 元素不存在 */ }
+    } catch (e: any) { /* 元素不存在 */ }
   };
   await attach("#crp-close", function () { void closePanel(); });
   await attach("#crp-info", function () { void openInfo(); });
@@ -585,7 +584,7 @@ async function openPanel() {
       }
       unbindMask = await mask.addEventListener("click", function () { void closePanel(); });
       safeLog("info", "无数据，已打开错误面板");
-    } catch (e) {
+    } catch (e: any) {
       safeLog("warn", "打开错误面板失败：" + String(e && e.message));
       await closePanel();
     } finally {
@@ -616,7 +615,7 @@ async function openPanel() {
     unbindMask = await mask.addEventListener("click", function () { void closePanel(); });
     autoCloseStart(AUTO_CLOSE_MS);
     safeLog("info", "面板已打开（85vw×85vh，CSS 控制尺寸） 自动关闭=10分钟");
-  } catch (e) {
+  } catch (e: any) {
     safeLog("warn", "打开面板失败：" + String(e && e.message));
     await closePanel();
   } finally {
@@ -628,12 +627,12 @@ async function closePanel() {
   autoCloseStop();
   autoCloseLeft = 0;
   const offs = unbindPanel.slice();
-  for (const off of offs) { try { await off(); } catch (e) { /* ignore */ } }
+  for (const off of offs) { try { await off(); } catch (e: any) { /* ignore */ } }
   unbindPanel = [];
-  if (unbindMask) { try { await unbindMask(); } catch (e) { /* ignore */ } unbindMask = null; }
+  if (unbindMask) { try { await unbindMask(); } catch (e: any) { /* ignore */ } unbindMask = null; }
   await closeInfo();
-  if (panelEl) { try { await panelEl.remove(); } catch (e) { /* ignore */ } }
-  if (maskEl) { try { await maskEl.remove(); } catch (e) { /* ignore */ } }
+  if (panelEl) { try { await panelEl.remove(); } catch (e: any) { /* ignore */ } }
+  if (maskEl) { try { await maskEl.remove(); } catch (e: any) { /* ignore */ } }
   panelEl = null; maskEl = null; panelOpen = false;
 }
 
@@ -653,13 +652,13 @@ async function openInfo() {
     autoCloseStop();
     const x = await dom.querySelector("#cr-info-x");
     if (x) unbindInfo = await x.addEventListener("click", function () { void closeInfo(); });
-  } catch (e) { safeLog("warn", "打开数据说明失败：" + String(e && e.message)); }
+  } catch (e: any) { safeLog("warn", "打开数据说明失败：" + String(e && e.message)); }
 }
 
 async function closeInfo() {
   /* 先退订，再删元素：否则每开一次数据说明就多一条 DOM 订阅，64 条上限后 ✕ 会失效 */
-  if (unbindInfo) { try { await unbindInfo(); } catch (e) { /* ignore */ } unbindInfo = null; }
-  if (infoEl) { try { await infoEl.remove(); } catch (e) { /* ignore */ } }
+  if (unbindInfo) { try { await unbindInfo(); } catch (e: any) { /* ignore */ } unbindInfo = null; }
+  if (infoEl) { try { await infoEl.remove(); } catch (e: any) { /* ignore */ } }
   infoEl = null; infoOpen = false;
   /* 看数据说明时暂停自动关闭，关掉后接着倒计时 */
   if (panelOpen && autoCloseLeft > 500) autoCloseStart(autoCloseLeft);
@@ -671,10 +670,10 @@ async function closeInfo() {
 async function teardownHost() {
   stopPolling();
   autoCloseStop();
-  for (const off of offHostEvents) { try { off(); } catch (e) { /* ignore */ } }
+  for (const off of offHostEvents) { try { off(); } catch (e: any) { /* ignore */ } }
   offHostEvents = [];
-  try { await closePanel(); } catch (e) { /* ignore */ }
-  try { await unmount(); } catch (e) { /* ignore */ }
+  try { await closePanel(); } catch (e: any) { /* ignore */ }
+  try { await unmount(); } catch (e: any) { /* ignore */ }
 }
 
 /* ------------------------------------------------------------------ 定时 */
@@ -709,12 +708,13 @@ const plugin = {
   name: "班级降水预报",
   version: "2.1.1",
 
-  async initialize(anno) {
+  async initialize(anno: any) {
     /* COMPAT-001：同一进程内被重复 initialize（宿主重载插件）时，
        先把上一轮订阅/定时器/元素清干净，否则监听器会一路叠加。 */
-    if (annoRef) { try { await teardownHost(); } catch (e) { /* ignore */ } }
+    if (annoRef) { try { await teardownHost(); } catch (e: any) { /* ignore */ } }
     annoRef = anno;
     destroyed = false;
+    A.setLogger(anno.logger);   /* SDK 日志：lib 层失败点经 anno.logger 写 app.log */
     config = loadConfig();
     safeLog("warn", "插件身份：id=" + plugin.id + " name=" + plugin.name + " version=" + plugin.version);
     safeLog("info", "初始化：模式=" + config.forecast_mode + " 阈值=" + config.watch_threshold + "/" + config.alert_threshold);
@@ -731,10 +731,10 @@ const plugin = {
         dataKind = N.isStale(cache) ? "stale" : "cache";   /* DATA-002 */
         health = healthOf();
         recompute();
-      } catch (e) { safeLog("warn", "缓存解析失败：" + String(e && e.message)); }
+      } catch (e: any) { safeLog("warn", "缓存解析失败：" + String(e && e.message)); }
     }
 
-    try { await mount(); } catch (e) { safeLog("warn", "首次挂载失败：" + String(e && e.message)); }
+    try { await mount(); } catch (e: any) { safeLog("warn", "首次挂载失败：" + String(e && e.message)); }
 
     const ac = A.loadCache(config.alarm_cache_minutes);
     if (ac) alarm = ac;
@@ -753,7 +753,7 @@ const plugin = {
         autoCloseStop();
         void mount().catch(function () {});
       }));
-    } catch (e) { safeLog("warn", "事件订阅失败：" + String(e && e.message)); }
+    } catch (e: any) { safeLog("warn", "事件订阅失败：" + String(e && e.message)); }
 
     startPolling();
     safeLog("info", "初始化完成");
@@ -762,6 +762,7 @@ const plugin = {
   async destroy() {
     destroyed = true;
     await teardownHost();
+    A.setLogger(null);
     annoRef = null;
   },
 };
