@@ -177,7 +177,7 @@
 K="/media/iflytek/用户盘/anno-plugin-devkit"     # 套件根目录（换机器用 ANNO_DEVKIT/TSC_BIN 覆盖，别改脚本）
 node "$K/tools/typescript/bin/tsc" -p tsconfig.json   # 退出码必须是 0（非 0 = 类型检查没过）
 cp dist/main.js . && cp dist/lib/*.js lib/        # tsc 会顺带输出 dist/plugin.config.json
-node selfcheck.js                                  # 期望：全部通过 79 项
+node selfcheck.js                                  # 期望：全部通过 83 项
 node tools/selfcheck-regressions.js                # 期望：22 / 22
 bash tools/verify_bundle.sh                        # 交付前：编译一致性 + 合规 + 语言 + 页面红线
 ```
@@ -220,7 +220,7 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
 
 ---
 
-# 第三部分 · 当前状态与待办（2026-12-13）
+# 第三部分 · 当前状态与待办（2026-12-13 第五轮）
 
 ## 15. 已完成
 
@@ -228,11 +228,15 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
 - **持久化接 SDK**：`anno.storage` 存一份快照，冷启动读回，写失败只记日志。
 - **全 TS**：`lib/` 8 个模块全部 `.ts`，编译产物随包；全仓库 0 处 `@ts-nocheck` / `@ts-ignore` / `as unknown as`。
 - **配置 JSON 模块导入**：`resolveJsonModule` + `import =`，JSON 仍独立维护，附带两条防"改了没生效"的断言。
-- **UI 可维护性**：多行 HTML 改模板字符串、删过程注释、SVG 外置到 `lib/svgs.ts`、
+- **UI 可维护性**：多行 HTML 改模板字符串、删过程注释、
   「数据来源与图表说明」搬进「关于此插件」第五节。
 - **界面零回归证据**：改前/改后各渲染一次并做结构归一化对比，除计划内搬移外逐字一致；
   算法 47 组输出 18,814 字节完全一致（等价于"算法没动"）。
-- **自检 79 项 + 回归 22 项全绿**。
+- **图标改用公告页自带的 bootstrap-icons 字体**（2026-12-13 第五轮）：`<i class="bi bi-xxx">`，
+  内联 SVG 与 30 行 path 数据已删除；已取证公告页 CSS 含该 `@font-face`、字体 cmap 覆盖全部 11 个码位。
+- **交付门禁加固**（2026-12-13 第五轮）：扫**运行时**（`main.js` + `lib/*.js`）而非 `.ts` 源，
+  覆盖 `node:` 前缀、动态 `require`、`process` / `__dirname` / `eval`、require 白名单、内联 SVG。
+- **自检 83 项 + 回归 22 项全绿**。
 
 ### 2026-12-13 第二轮（现存问题收敛）
 
@@ -250,6 +254,28 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
 - 验证：`tsc` 退出码 0（TS 5.9.3）· `node selfcheck.js` **79/79** · `node tools/selfcheck-regressions.js` **22/22** ·
   `bash tools/verify_bundle.sh` 全绿。
 
+### 2026-12-13 第四轮（宿主方独立验收后的整改）
+
+- **A-1 订阅泄漏**：`renderPanel()` 加重入锁 `renderingPanel` + `rerenderWanted`。
+  复测 12 次点 ⟳：订阅恒定 6、reject 0、`destroy()` 后归零。
+- **A-2 reload 泄漏**：`webview:reloaded` 改为 `autoCloseStop()` → `await unmount()` → `mount()`。
+  复测 12 次 reload：订阅恒定 1、reject 0、`destroy()` 后归零。
+- **C-1 / C-2**：响应体 1 MB 上限 + 硬 deadline（空闲超时的 2 倍）。
+- **C-3**：`hydrateCache` 加 2 秒 `Promise.race` 兜底。
+- **C-5 ~ C-8 / C-11 / C-12**：`openInfo()` 重入守卫、`barCss()` 数值校验（CSS 注入唯一通道）、
+  `#cr-info` 补 `font-family`、预警 6 秒闸门 timer 清理、`${s.peak}%` 补 `esc()`、过期注释订正。
+
+### 2026-12-13 第五轮（收口：图标落地 + 门禁加固 + 逐项复验）
+
+- **图标**：见上「已完成」。实测 4 种 CSS 写法后选定 `::before{line-height:normal}`
+  （scroll==client、横幅高度不变、与改前逐像素 0 差异），消除了图标引入的 2 条审计 WARN。
+- **门禁**：`selfcheck.js` [8] 组 +4 条、`tools/verify_bundle.sh` +4 条。
+  有效性经实测：逐条注入 8 种违规形态，每种都被对应的那条拦下、干净仓库全 PASS。
+- **逐项复验**（本轮全部实跑，不靠推论）：`tsc` 退出码 0 · selfcheck **83/83** · 回归 **22/22** ·
+  排版审计 **FAIL 0** · 算法对拍 **546 项归一化后 0 差异** · `core`/`wording` 的 git blob 哈希与 HEAD 逐一相同 ·
+  渲染安全 15 项全过 · 恶意输入注入后 296 个标签内 0 个 `on*` 属性 · CSS 注入被拦。
+- 详见 `docs/06` 「第五轮」。
+
 ## 16. 版本库与远程
 
 | 项 | 值 |
@@ -261,7 +287,7 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
 | 提交规范 | `chore|refactor|docs|fix|test: 一句话中文说明`，正文写清「为什么」与影响面 |
 | 日常流程 | 改 `.ts` → 编译 → 跑两套自检 → `git commit` → `git push` |
 
-**改完必做**：`node selfcheck.js`（79 项）、`node tools/selfcheck-regressions.js`（22 项）、
+**改完必做**：`node selfcheck.js`（83 项）、`node tools/selfcheck-regressions.js`（22 项）、
 交付前 `bash tools/verify_bundle.sh`（编译一致性 + 合规 + 语言 + 密钥扫描 + 页面红线）。
 
 **仓库是公开的**：提交前确认没有 token / 密钥 / 私人凭据混进去（`verify_bundle.sh` 已加密钥扫描，
@@ -274,12 +300,13 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
 | 事项 | 卡在哪 | 谁推进 |
 |---|---|---|
 | 真机验证（触摸、2–3 米可读性、面板排版） | 需要并进内置版本后在一体机上复测 | 开发者 + 你 |
-| 图标换 `<i class="bi bi-…">` | 无法确认公告页是否已加载 bootstrap-icons 字体，猜错会让图标消失 | 开发者确认字体 |
+| ~~图标换 `<i class="bi bi-…">`~~ | **2026-12-13 第五轮已闭合**：已取证公告页自带 bootstrap-icons 字体（CSS 有 `@font-face`，字体 cmap 覆盖全部 11 个码位），图标已换、内联 SVG 已删 | 已完成 |
 | 套件自带 tsc 复编 `main.js` | 2026-12-13 已用 12-05 交付包里**套件自带 TypeScript 5.9.3** 复编通过（退出码 0，`main.js`/`lib/*.js` 与产物逐字节一致）；开发机若用旧版 5.4.5，`lib/config.js`/`lib/svgs.js` 只差 `exports.fn = fn` 的提升位置（语义相同，见 `docs/04` 坑 18） | 开发机执行 `TSC_BIN=… bash tools/verify_bundle.sh` 复核 |
 | 服务端 API + 访问 Key 接入 | 规范未定；按答复**不得自行假设协议** | 开发者定规范后我接 |
 | 历史样本与准确率统计 | 归我方服务端负责，不在插件里做 | 同上 |
 
 > 上表对应的证据、查到的具体事实与下一步动作，逐条写在 `docs/06` P2-3。
+> **当前只剩 3 条开放项，全部需要宿主或真机配合**，插件侧无遗留。
 
 ## 18. 已知风险
 

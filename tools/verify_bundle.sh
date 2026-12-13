@@ -46,10 +46,26 @@ md5sum main.ts main.js dist/main.js selfcheck.js plugin.config.json \
   lib/*.ts lib/core.js lib/wording.js lib/net.js lib/ui.js lib/alarm.js lib/config.js lib/svgs.js \
   tools/selfcheck-regressions.js
 echo "== 合规（禁 fs / dns / 子进程）=="
-if grep -nE 'require\("(fs|os|path|dns|child_process)"\)' main.ts lib/*.ts; then
-  echo "ERROR: 插件代码里还有原生 IO"; exit 1
+# 扫的是**运行时**（main.js + lib/*.js）：宿主 require 进去的是编译产物，不是 .ts 源。
+# selfcheck.js [8] 里有同一套更细的断言（含 node: 前缀、动态 require、process/eval），
+# 这里只做交付前的快速复核，两者结论必须一致。
+BANNED='fs|os|path|dns|child_process|net|tls|worker_threads|http|http2|crypto|zlib|vm|cluster|readline|stream'
+if grep -nE "require\(\s*[\"'](node:)?($BANNED)[\"']\s*\)" main.js lib/*.js; then
+  echo "ERROR: 插件运行时里还有原生 IO"; exit 1
 else
-  echo "运行时只用 https"
+  echo "运行时只用 https（无 fs/os/path/dns/child_process/net/tls，含 node: 前缀写法）"
+fi
+# 动态 require 能绕过上面那条固定字符串匹配：require(x) / require(a+b) / require(`x`)
+if grep -nE 'require\(\s*[^"'"'"')]' main.js lib/*.js; then
+  echo "ERROR: 运行时出现动态 require（只允许字面量）"; exit 1
+else
+  echo "运行时没有动态 require"
+fi
+# 拿不到也不该用的绕行入口
+if grep -nE '\bprocess\b|__dirname|__filename|\beval\(|new Function' main.js lib/*.js; then
+  echo "ERROR: 运行时出现 process / __dirname / eval 等绕行入口"; exit 1
+else
+  echo "运行时没有 process / __dirname / eval"
 fi
 echo "== 语言（lib/ 不留纯 JS 模块）=="
 for f in lib/*.js; do
@@ -67,4 +83,13 @@ fi
 echo "== 页面红线 =="
 if grep -n 'id="crp-x"' lib/ui.ts; then echo "ERROR: 顶部 ✕ 未删干净"; exit 1; else echo "顶部 ✕ 已删"; fi
 if grep -n 'panelScale\|applyScale' main.ts; then echo "ERROR: 死代码仍在"; exit 1; else echo "panelScale/applyScale 已清"; fi
+# HANDOFF「下一步: 删除内联svg」：天气图标走公告页自带的 bootstrap-icons 字体，
+# 插件里不许再有 <svg> / <path d=...>。有人把图标改回内联时这里立刻红。
+if grep -nE '<svg|<path[ ]+d=|BI_SVG' main.js lib/*.js; then
+  echo "ERROR: 运行时出现内联 SVG（HANDOFF 要求用 <i class=\"bi bi-…\">）"; exit 1
+else
+  echo "无内联 SVG（图标由公告页 bootstrap-icons 字体渲染）"
+fi
+# 图标必须真的写成 <i class="bi bi-…">，不能改完又退回别的写法
+if grep -q 'class="bi bi-' lib/svgs.js; then echo "图标使用 <i class=\"bi bi-…\">"; else echo "ERROR: lib/svgs.js 没有产出 bi 图标"; exit 1; fi
 echo "VERIFY OK"

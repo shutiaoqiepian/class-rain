@@ -113,7 +113,7 @@ const BANNER_BG = {
   "#946000": "#fbf3dc", "#117a52": "#e3f4ec",
 };
 
-/* 图标数据在 lib/svgs.ts（bootstrap-icons 的 path 数据与选图规则都在那边） */
+/* 图标名与选图规则在 lib/svgs.ts；图标本身是公告页自带的 bootstrap-icons 字体 */
 import { weatherIconOf, wxIconHtml } from "./svgs";
 
 /** 横幅胶囊文字：与原程序 _banner_icon_label 一致（图标部分已改由 weatherIconOf 负责） */
@@ -210,8 +210,14 @@ function panelCss(): string {
  * 不位移 body、不改 padding，靠 z-index 浮在公告内容之上。
  */
 function barCss(cfg: PluginConfig): string {
-  const w = cfg.barWidth || 240;
-  const h = cfg.barHeight || 68;
+  /* 这两个值直接拼进 CSS 字符串，所以必须先收成数字：
+     配置若被写成带分号/花括号的字符串，会在公告页里多出裸的 body{} / *{} 规则。 */
+  const num = function (v: unknown, fallback: number): number {
+    const n = Number(v);
+    return (Number.isFinite(n) && n > 0) ? Math.round(n) : fallback;
+  };
+  const w = num(cfg.barWidth, 240);
+  const h = num(cfg.barHeight, 68);
   const p = "#" + BAR_ID;
   return [
     /* 原来 top:21px 离「公告栏」大字只有 7~10px，往下挪到 30px */
@@ -227,9 +233,12 @@ function barCss(cfg: PluginConfig): string {
     p + " .cr-strip{position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:12px 0 0 12px;",
     "background:linear-gradient(180deg,#4a95e6,#8ec2f2)}",
     p + " .cr-ico{flex:0 0 auto;width:30px;height:30px;display:flex;align-items:center;",
-    "justify-content:center;font-size:26px;line-height:1;background:transparent}",
+    "justify-content:center;line-height:1;background:transparent}",
     /* 两行拉开层次：结论 22px 深色 / 时段 12px 浅色 / 间距 3px */
-    p + " .cr-ico svg{width:26px;height:26px;display:block}",
+    p + " .cr-ico .bi{font-size:26px;line-height:1}",
+    /* 字体字形盒比 line-height:1 的行盒高约 7px，会让图标元素「内容画到盒外」；
+       把 ::before 的行高交回字体默认，字形就落在自己的盒子里，渲染逐像素不变。 */
+    p + " .cr-ico .bi::before{line-height:normal}",
     p + " .cr-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:3px}",
     p + " .cr-title{font-size:22px;font-weight:700;color:#0f2f52;letter-spacing:.3px;line-height:1.1;",
     "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
@@ -248,7 +257,8 @@ function barCss(cfg: PluginConfig): string {
     "border-left:6px solid transparent;border-right:6px solid transparent;border-top:5px solid #ffffff}",
     /* 窄屏：不隐藏任何元素，只整体收小一档 */
     "@media (max-width:520px){" + p + "{width:" + Math.round(w * 0.88) + "px;height:" + Math.round(h * 0.9) +
-      "px;right:10px;top:16px;gap:8px;padding:0 11px}" + p + " .cr-ico{width:36px;height:36px;font-size:21px}" +
+      "px;right:10px;top:16px;gap:8px;padding:0 11px}" + p + " .cr-ico{width:36px;height:36px}" +
+      p + " .cr-ico .bi{font-size:21px}" +
       p + " .cr-title{font-size:19px}" + p + " .cr-time{font-size:11.5px}" +
       p + " .cr-more{font-size:11px;padding:3px 7px}}",
   ].join("");
@@ -322,10 +332,12 @@ function panelCssRaw(): string {
     p + " .crp-banner{position:relative;border-radius:var(--cr-r);display:flex;align-items:center;flex:0 0 auto;",
     "gap:0.625em;padding:0.5625em 0.875em 0.5625em 1.0625em;min-height:3.5em}",
     p + " .crp-banner .acc{position:absolute;left:0;top:0;bottom:0;width:0.25em;border-radius:var(--cr-r) 0 0 var(--cr-r)}",
-    /* bootstrap 图标容器：沿用原 .bi 的定位，图标本体用 .bi-xxx 的字体 */
+    /* bootstrap 图标容器：图标由公告页的 bootstrap-icons 字体渲染，这里只管尺寸 */
     p + " .crp-banner .crp-bi{flex:0 0 auto;align-self:center;display:flex;align-items:center;justify-content:center;line-height:1}",
     /* 图标放大到与结论字等高并加粗一级：原来 1.375em 的细线图标配 28px 粗体字显得飘 */
-    p + " .crp-banner .crp-bi svg{width:1.75em;height:1.75em;display:block}",
+    p + " .crp-banner .crp-bi .bi{font-size:1.75em;line-height:1}",
+    /* 同 .cr-ico：字形盒比 line-height:1 的行盒高，交给字体默认行高才落在自己盒内 */
+    p + " .crp-banner .crp-bi .bi::before{line-height:normal}",
 
     p + " .crp-banner .btxt{min-width:0;flex:1 1 auto}",
     /* 字号阶梯（em 基准 20.25px）：L1 28 / L2 25 / L3 21 / L4 17 / L5 15，只此五级 */
@@ -505,7 +517,10 @@ function panelCssRaw(): string {
     p + " .crp-morebody .v{color:" + COL.txt + ";font-weight:700}",
 
     /* 数据说明 */
+    /* font-family 与面板一致：#cr-info 不在 #cr-panel 里，不写就会继承公告页正文字体，
+       同一个插件里弹出两层字体不一样 */
     "#cr-info{position:fixed;inset:0;z-index:9600;background:rgba(14,26,42,.5);line-height:1.4;",
+    "font-family:'PingFang SC','Microsoft YaHei','Noto Sans SC','Source Han Sans SC',sans-serif;",
     "display:flex;align-items:center;justify-content:center;padding:1.25em}",
     "#cr-info *{box-sizing:border-box;margin:0;padding:0;line-height:inherit;letter-spacing:normal;float:none;max-width:none}",
     "#cr-info .box{background:#fff;border-radius:0.875em;width:92vw;max-width:70em;max-height:90vh;",
@@ -829,7 +844,7 @@ function cardMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
             ${past ? `<span class="past">已过去</span>` : ""}
             ${s.thunder ? `<span class="thunder">⚡ 可能打雷</span>` : ""}
             <span class="dur">${esc(durTxt)}</span>
-            <span class="p1">下雨概率 <b>${s.peak}%</b></span>
+            <span class="p1">下雨概率 <b>${esc(String(s.peak))}%</b></span>
           </div>
           ${subTxt ? `<div class="r2"><span class="t2">${esc(subTxt)}</span></div>` : ""}
         </div>`;
@@ -985,15 +1000,13 @@ function dataNoteMarkup(data?: PanelData): string {
   const mLabel = modelLabel(data.model);
   const tip = data.sourceUrl ? `本次请求：${String(data.sourceUrl)}` : "";
   const hasAlarm = (data.alarm && data.alarm.length) || data.alarmNote;
-  /* 颜色说明按实际用到的色值写，与柱体同一张表（core.rateLevel 的档位） */
-  const toneTxt = LEGEND_LEVELS.map(function (lv) {
-    return `${lv} ${rainInk(lv)}`;
-  }).join(" / ");
+  /* 只讲「颜色代表什么」，不列色值：hex 是实现细节，学生用不上，
+     写进关于页只会把说明撑长（docs/07 的「不要写」约定）。 */
   const rows = [
     `<div class="g"><span${tip ? ` title="${esc(tip)}"` : ""}>数据来源 Open-Meteo${mLabel ? ` · ${esc(mLabel)}` : ""}</span></div>`,
     `<div class="g"><span>本次请求：Open-Meteo${mLabel ? ` · ${esc(mLabel)}` : ""}${data.fetchedAt ? ` · ${esc(String(data.fetchedAt))}` : ""}${data.source ? ` · ${esc(String(data.source))}` : ""}</span></div>`,
     `<div class="g"><span>柱高：每小时降水量（毫米），越高雨越急；纵轴刻度是这一天的坐标上限，不是当天总量</span></div>`,
-    `<div class="g"><span>柱色：按小时雨强分档（毛毛雨 &lt;0.5 / 小雨 &lt;2.5 / 中雨 &lt;8 / 大雨 &lt;16 / 暴雨 ≥16 毫米每小时）—— ${esc(toneTxt)}</span></div>`,
+    `<div class="g"><span>柱色：越深表示雨越大（毛毛雨 → 小雨 → 中雨 → 大雨 → 暴雨，每小时 0.5 / 2.5 / 8 / 16 毫米为分档线）</span></div>`,
     `<div class="g"><span>空心柱：可能飘点雨但测不出雨量</span></div>`,
     `<div class="g"><span>峰值标签：这一天雨量最大的那一小时（时刻 + 毫米数）</span></div>`,
     `<div class="g"><span>「现在」蓝线只标当前时刻，不代表雨量大小</span></div>`,

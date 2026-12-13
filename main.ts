@@ -378,8 +378,15 @@ function panelData() {
 
 /** A− / A+：改字号倍率 → 存起来 → 重绘面板 */
 
+/* 同一时刻只允许一次重绘：点 ⟳ 会让 refresh() 与 refreshAlarm() 各调一次 renderPanel，
+   两条链交错时第二次的 `unbindPanel = []` 会抹掉第一次 bindPanel() 刚登记的取消函数，
+   那几条订阅就再也退不掉（单插件上限 64，漏满后按钮静默失效）。 */
+let renderingPanel = false, rerenderWanted = false;
+
 async function renderPanel() {
   if (!panelEl || !days) return;
+  if (renderingPanel) { rerenderWanted = true; return; }
+  renderingPanel = true;
   try {
     const offs = unbindPanel.slice();
     for (const off of offs) { try { await off(); } catch (e: any) { /* ignore */ } }
@@ -390,6 +397,14 @@ async function renderPanel() {
     panelGuardUntil = Date.now() + 500;
     await bindPanel();
   } catch (e: any) { safeLog("warn", "重绘面板失败：" + String(e && e.message)); }
+  finally {
+    renderingPanel = false;
+    /* 期间又有人要重绘（切日 / 再点一次 ⟳）：补一次，状态以最后一次为准 */
+    if (rerenderWanted && panelEl && !destroyed) {
+      rerenderWanted = false;
+      void renderPanel();
+    }
+  }
 }
 
 /* ------------------------------ 展开页 10 分钟自动关闭 ------------------------------ */
@@ -446,7 +461,11 @@ async function bindPanel() {
         return fn(ev);
       };
       unbindPanel.push(await el.addEventListener("click", wrapped));
-    } catch (e: any) { /* 元素不存在 */ }
+    } catch (e: any) {
+      /* 订阅被拒绝（最常见的是撞满 64 条上限）不能当「元素不存在」吞掉：
+         按钮会静默点不动，事后无从排查。 */
+      safeLog("warn", "绑定 " + sel + " 失败：" + String(e && e.message));
+    }
   };
   await attach("#crp-close", function () { void closePanel(); });
   await attach("#crp-info", function () { void openInfo(); });
@@ -550,8 +569,15 @@ async function closePanel() {
   panelEl = null; maskEl = null; panelOpen = false;
 }
 
+/* openInfo 的重入守卫：与 openPanel 的 openingPanel 同款。
+   infoOpen 要到最后一个 await 之后才置 true，期间若第二次触发进来，
+   会建出两个 #cr-info（两个重复的 id="cr-info-x"），前一个永远关不掉——
+   它是 inset:0 + z-index:9600 的全屏遮罩，盖住公告栏整页。 */
+let openingInfo = false;
+
 async function openInfo() {
-  if (!annoRef || infoOpen) return;
+  if (!annoRef || infoOpen || openingInfo) return;
+  openingInfo = true;
   const dom = annoRef.mainwindow.webview.dom;
   try {
     const root = await dom.getRoot();
@@ -566,8 +592,16 @@ async function openInfo() {
     /* 看说明时先暂停自动关闭，免得看到一半面板自己没了 */
     autoCloseStop();
     const x = await dom.querySelector("#cr-info-x");
-    if (x) unbindInfo = await x.addEventListener("click", function () { void closeInfo(); });
+    if (x) {
+      try {
+        unbindInfo = await x.addEventListener("click", function () { void closeInfo(); });
+      } catch (e: any) {
+        /* 撞满 64 条上限时 ✕ 会点不动，必须留痕 */
+        safeLog("warn", "绑定 #cr-info-x 失败：" + String(e && e.message));
+      }
+    }
   } catch (e: any) { safeLog("warn", "打开数据说明失败：" + String(e && e.message)); }
+  finally { openingInfo = false; }
 }
 
 async function closeInfo() {
@@ -656,10 +690,14 @@ const plugin = {
       offHostEvents.push(anno.events.on("announcement:updated", onReady));
       offHostEvents.push(anno.events.on("app:ready", onReady));
       offHostEvents.push(anno.events.on("webview:reloaded", function () {
-        barEl = null; panelEl = null; maskEl = null; infoEl = null; unbindInfo = null;
-        panelOpen = false; infoOpen = false;
+        /* 页面刷新后旧句柄全部作废。这里必须先退订再清引用：只置空的话，
+           unbindBar / unbindMask / unbindInfo 的取消函数就丢了，mount() 里
+           `if (barEl) await unmount()` 又因为 barEl 已是 null 而不执行，
+           每次刷新泄漏 1~3 条订阅（上限 64，约 61 次触限后按钮失效）。
+           unmount() 不碰自动关闭定时器，所以这里单独停一次。 */
         autoCloseStop();
-        void mount().catch(function () {});
+        void unmount().catch(function (e) { safeLog("warn", "刷新后清理失败：" + String(e && e.message)); })
+          .then(function () { return mount().catch(function () {}); });
       }));
     } catch (e: any) { safeLog("warn", "事件订阅失败：" + String(e && e.message)); }
 

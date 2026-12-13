@@ -95,6 +95,10 @@ const UA = "ClassRainForecast-Plugin/1.0 (school announcer)";
 /* 2026-12-06 审查整改（SEC-001 / SEC-002）：只走 HTTPS，证书正常校验。
    不再有明文 HTTP 通路，也不再关闭证书校验。
    已实测 https://www.nmc.cn/rest/findAlarm 返回 200（与 http 同内容同长度）。 */
+/* 响应体上限：与 lib/net.ts 同口径。插件跑在公告栏主进程里，
+   异常大包会拖垮整个程序，所以超过就主动断开。 */
+const MAX_BODY_BYTES = 1024 * 1024;
+
 function httpsOnce(host: string, pathAndQuery: string, timeoutMs: number): Promise<string> {
   return new Promise(function (resolve, reject) {
     const opts = {
@@ -106,26 +110,47 @@ function httpsOnce(host: string, pathAndQuery: string, timeoutMs: number): Promi
       servername: host,
     };
     let req;
+    let settled = false;
+    let deadlineTimer: any = null;
+    const done = function (fn: () => void) {
+      if (settled) return;
+      settled = true;
+      if (deadlineTimer) { clearTimeout(deadlineTimer); deadlineTimer = null; }
+      fn();
+    };
     try {
       req = https.request(opts, function (res) {
         const chunks = [];
+        let size = 0;
         res.on("data", function (c) {
+          size += c.length;
+          if (size > MAX_BODY_BYTES) {
+            try { req.destroy(new Error("响应体超过上限")); } catch (e: any) { /* ignore */ }
+            done(() => reject(new Error("响应体超过 " + MAX_BODY_BYTES + " 字节上限")));
+            return;
+          }
           chunks.push(c);
         });
         res.on("end", function () {
           const body = Buffer.concat(chunks).toString("utf8");
-          if (res.statusCode >= 200 && res.statusCode < 300) resolve(body);
-          else reject(new Error("HTTP " + res.statusCode));
+          if (res.statusCode >= 200 && res.statusCode < 300) done(() => resolve(body));
+          else done(() => reject(new Error("HTTP " + res.statusCode)));
         });
+        res.on("error", function (e: any) { done(() => reject(e)); });
       });
     } catch (e) {
-      reject(e);
+      done(() => reject(e));
       return;
     }
     req.setTimeout(timeoutMs, function () {
       req.destroy(new Error("timeout"));
     });
-    req.on("error", reject);
+    req.on("error", function (e: any) { done(() => reject(e)); });
+    /* 硬上限：req.setTimeout 只管空闲，慢速滴流会一直等下去 */
+    deadlineTimer = setTimeout(function () {
+      try { req.destroy(new Error("deadline")); } catch (e: any) { /* ignore */ }
+      done(() => reject(new Error("请求超过总时限 " + timeoutMs * 2 + "ms")));
+    }, timeoutMs * 2);
     req.end();
   });
 }
@@ -300,29 +325,35 @@ async function fetchAlarms(cfg: PluginConfig): Promise<AlarmItem[]> {
   const head = cand.slice(0, ALARM_BODY_MAX);
   const tail = cand.slice(ALARM_BODY_MAX);
 
-  const withBody = await Promise.race([
-    Promise.all(
-      head.map(function (a) {
-        return alarmBody(a.id).then(
-          function (b) {
-            return b || "";
-          },
-          function () {
-            return "";
-          },
-        );
-      }),
-    ),
-    new Promise(function (res) {
-      setTimeout(function () {
-        res(
-          head.map(function () {
-            return "";
-          }),
-        );
-      }, 6000);
-    }),
-  ]);
+  /* 总闸门的 timer 要在 Promise.all 先完成时清掉：否则每次抓正文都白挂一个
+     6 秒 timer，事件循环被多挂一会儿（不影响结果，但不该留）。 */
+  let gateTimer: any = null;
+  const gate: Promise<string[]> = new Promise(function (res) {
+    gateTimer = setTimeout(function () {
+      gateTimer = null;
+      res(head.map(function () { return ""; }));
+    }, 6000);
+  });
+  let withBody: string[];
+  try {
+    withBody = await Promise.race([
+      Promise.all(
+        head.map(function (a) {
+          return alarmBody(a.id).then(
+            function (b) {
+              return b || "";
+            },
+            function () {
+              return "";
+            },
+          );
+        }),
+      ),
+      gate,
+    ]);
+  } finally {
+    if (gateTimer) { clearTimeout(gateTimer); gateTimer = null; }
+  }
 
   const items = [];
   head.forEach(function (a, i) {

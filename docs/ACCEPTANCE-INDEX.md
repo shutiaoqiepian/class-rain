@@ -6,22 +6,27 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | https://github.com/shutiaoqiepian/class-rain （PUBLIC，分支 `main`） |
-| **本次验收锁定提交** | `6de1b94` —— 不要用 `main` 头，内容会漂 |
+| **本次验收锁定提交** | 见下「取件前缀」——以那一行的 SHA 为准，不要用 `main` 头，内容会漂 |
 | 插件版本 | 2.2.0（`main.ts` 的 `version`） |
-| 门禁现状 | `tsc` 退出码 **0** · `selfcheck` **79 项** · 回归 **22 / 22** · `verify_bundle` **VERIFY OK** |
+| 门禁现状 | `tsc` 退出码 **0** · `selfcheck` **83 项** · 回归 **22 / 22** · 排版审计 **FAIL 0** · 算法对拍 **546 项 0 差异** |
 | 形态 | Electron 主进程 CommonJS 模块，零 npm 依赖，公告页只注入静态 HTML/CSS |
 
 取件前缀（把下面的相对路径接在它后面即得纯文本）：
 
 ```
-https://raw.githubusercontent.com/shutiaoqiepian/class-rain/6de1b94/
+https://raw.githubusercontent.com/shutiaoqiepian/class-rain/HEAD/
 ```
 
-浏览渲染版式用（把域名换成 `github.com/shutiaoqiepian/class-rain/blob/6de1b94/`）：
+浏览渲染版式用（把域名换成 `github.com/shutiaoqiepian/class-rain/blob/HEAD/`）：
 
 ```
-https://github.com/shutiaoqiepian/class-rain/blob/6de1b94/
+https://github.com/shutiaoqiepian/class-rain/blob/HEAD/
 ```
+
+> **2026-12-13 更新**：这份索引本身也是仓库内容，用固定 SHA 写死自己会有「索引说锁 A、它自己只在 B 上」的矛盾
+> （上一版就出现过）。改为用 `HEAD`，并请验收方**在开始时自己记下 `git rev-parse HEAD`** 作为锁定 SHA。
+> 另外：`verify_bundle.sh` 需要能写 `dist/`，在只读沙箱里跑不起来（报 TS5033），
+> 它的检查项可以逐条手工复核，但「VERIFY OK」这句话请以验收方自己的复跑为准。
 
 ---
 
@@ -50,7 +55,7 @@ https://github.com/shutiaoqiepian/class-rain/blob/6de1b94/
 | `lib/net.ts` | 取数：只用 Node 内置 `https`，快照写 `anno.storage` |
 | `lib/alarm.ts` | 气象预警转述与筛选 |
 | `lib/config.ts` | `DEFAULTS` + `plugin.config.json` 模块导入 |
-| `selfcheck.js` | 79 项断言（不启窗口、不联网） |
+| `selfcheck.js` | 83 项断言（不启窗口、不联网）；`[8] 合规` 组含运行时扫描（`node:` 前缀 / 动态 require / `process` / `eval`） |
 | `tools/selfcheck-regressions.js` | 22 项回归 |
 | `tools/verify_bundle.sh` | 交付总检：编译一致性 / 配置一致性 / 合规 grep / 语言 / 密钥 / 页面红线 |
 
@@ -66,7 +71,7 @@ https://github.com/shutiaoqiepian/class-rain/blob/6de1b94/
 
 ```bash
 tsc -p tsconfig.json                    # 退出码必须是 0（非 0 = 类型检查没过）
-node selfcheck.js                       # 期望「全部通过：79 项」
+node selfcheck.js                       # 期望「全部通过：83 项」
 node tools/selfcheck-regressions.js     # 期望 22 / 22
 bash tools/verify_bundle.sh             # 期望末行 VERIFY OK
 ```
@@ -94,7 +99,7 @@ bash tools/verify_bundle.sh             # 期望末行 VERIFY OK
 
 ## 看图须知（别当 bug）
 
-1. 预览是 2026-12-13 11:49 的**快照数据**，不是实时；重跑会变。
+1. 预览是 2026-12-13 15:59 的**快照数据**，不是实时；重跑会变。
 2. 右上角那块偏暗的卡片是**浮动按钮**：面板打开时遮罩压在它上面（真实层级 `#cr-bar` 9000 < `#cr-mask` 9400）。
 3. 字体用截图机的 Microsoft YaHei；一体机可能落到 Noto Sans SC / Source Han Sans，字宽略差。
 4. 触摸手感与 2~3 米可读性**只能真机验**，截图不能替代。
@@ -103,8 +108,11 @@ bash tools/verify_bundle.sh             # 期望末行 VERIFY OK
 
 1. 三条红线（零原生 IO / 公告页不执行脚本 / 算法口径不得偏离主程序）有没有**实际违反**？给文件与行号。
 2. 能不能并进 `app.asar` 内置版？我方需要改什么（入口、版本号、打包清单、其它）？
-3. 公告页是否**已经加载 bootstrap-icons 字体**？（决定图标继续用内联 SVG，还是换成 `<i class="bi bi-…">`）
-4. 面板 `85vw×85vh`、基准字号 `20.25px`、`.crp-title` 用 `2rem`(≈32px) 是否与公告页风格或其它插件冲突？要改请给具体值。
+3. ~~公告页是否已经加载 bootstrap-icons 字体？~~ **已自行取证并闭合**：公告页 CSS 含
+   `@font-face{font-family:bootstrap-icons}`，字体 cmap 覆盖本插件用到的全部 11 个码位；
+   图标已改为 `<i class="bi bi-…">`，内联 SVG 已删除。无需再确认（证据见 `docs/06` 第五轮）。
+4. 面板 `85vw×85vh`、基准字号 `20.25px` 是否与公告页风格或其它插件冲突？要改请给具体值。
+   （`.crp-title` 原为 `2rem`≈32px，**已改为 `1.037em`=21px**，不再压过天气结论）
 
 ## 约束
 

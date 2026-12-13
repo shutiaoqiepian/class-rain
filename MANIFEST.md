@@ -1,6 +1,28 @@
 # class-rain 交付包清单
 
-版本：2.2.0（2026-12-13，第二轮整改后重新编译）
+版本：2.2.0（2026-12-13，第五轮整改后重新编译）
+
+## 2026-12-13 · 第五轮（图标落地 + 门禁加固 + 逐项复验）
+
+- **图标改为 `<i class="bi bi-xxx">`**：先取证再动手——公告页 CSS 实含
+  `@font-face{font-family:bootstrap-icons}` 与 `.bi::before{font-family:bootstrap-icons!important}`，
+  两个字体文件实下成功（woff2 134,044 / woff 180,288 字节），cmap 含 **2078** 个码位，
+  本插件用到的 **11 个图标码位全部存在**。`lib/svgs.ts` 里 30 行 path 数据整张删除，
+  运行时 **0 处 `<svg>`**。
+- **消掉图标引入的 2 条审计 WARN**：字体字形盒比 `line-height:1` 的行盒高约 7px。
+  实测 4 种写法后选定 `::before{line-height:normal}`（`overflow:hidden` 会切掉字形 232 像素；
+  `block`/`flex`/`grid` 因 em 复合把图标撑到 62px、横幅高度 83.9 → 118.1）。
+  选定方案与改前**逐像素 0 差异**、横幅高度不变、scroll==client。
+- **门禁加固（C-4 闭合）**：扫**运行时**（`main.js` + `lib/*.js`）而非 `.ts` 源——
+  宿主 `require` 进去的正是编译产物。`selfcheck.js` [8] 组 +4 条、`tools/verify_bundle.sh` +4 条，
+  覆盖 16 个禁用模块（含 `node:` 前缀）、动态 `require`、`process`/`__dirname`/`eval`、
+  require 目标白名单、内联 SVG。
+  **有效性经实测**：逐条注入 8 种违规形态，每种都被对应的那条拦下，干净仓库全 PASS。
+- **逐项复验**：`tsc` 0 · selfcheck **83/83** · 回归 **22/22** · 排版审计 **FAIL 0** ·
+  算法对拍 **546 项归一化后 0 差异** · `core`/`wording` 的 git blob 哈希与 HEAD 逐一相同 ·
+  A-1/A-2 复测订阅恒定 6/1、destroy 后归零 · 渲染安全 15 项全过 ·
+  恶意输入注入后 296 个标签内 0 个 `on*` 属性 · CSS 注入被拦。
+- 未变：气象算法口径（`core.ts` / `wording.ts` 一行未动）、零 npm 依赖、网络只走 HTTPS。
 
 ## 2026-12-13 · 第三轮（现存问题收敛 / 交付质量整改）
 
@@ -20,7 +42,7 @@
   缩进/换行导致该断言永远失败）；编译器路径支持 `ANNO_DEVKIT` / `TSC_BIN` 覆盖。
   本轮 `bash tools/verify_bundle.sh` = **VERIFY OK**。
 - **文件名统一**：`agent.md` → `AGENTS.md`（内容未改，仅大小写；Linux/网页端大小写敏感也能找到）。
-- 验证：`tsc` 0 · `node selfcheck.js` **79/79** · `node tools/selfcheck-regressions.js` **22/22** ·
+- 验证：`tsc` 0 · `node selfcheck.js` **79/79**（当时数字；现行 **83/83**）· `node tools/selfcheck-regressions.js` **22/22** ·
   `bash tools/verify_bundle.sh` 全绿。
 - 未变：UI 视觉与交互、气象算法口径、测试项数量与断言强度、零 npm 依赖、网络只走 HTTPS。
 
@@ -48,6 +70,7 @@
 - **全 TS**：`lib/*.js` → `lib/*.ts`（config / types / svgs / core / wording / net / ui / alarm），
   `lib/*.js` 为编译产物；`main.js` 已按标准流程编译入包
 - **内联 SVG 外置**：14 个 bootstrap-icons path 移入 `lib/svgs.ts`
+  （**2026-12-13 第五轮已整张删除**，改用公告页自带的 bootstrap-icons 字体）
 - **UI 可维护性**：多行 HTML 改模板字符串、删过程记录式注释、
   「数据来源与图表说明」搬进「关于此插件」第五节（页脚折叠条删除）
 
@@ -57,40 +80,40 @@
 - 数据说明刷新频率文案；刷新去重；空预警不覆盖旧预警；panelScale 死代码清理
 - 版本身份日志改 warn；两模型融合（ECMWF IFS + NOAA GFS）
 
-md5（打包内容；MANIFEST.md 自身与 docs/ 不列；本机为 Windows，换行以 CRLF 落盘）：
+md5（2026-12-13 第五轮编译后；MANIFEST.md 自身与 docs/ 不列；本机为 Windows，换行以 CRLF 落盘）：
 
 ```
 # 入口与配置
-e229a139905d8c0b0cfcb870ac131508  main.ts
-8711022df4c273482825051d2ed45926  main.js
+0456681655d103b4b133a67eb7404395  main.ts
+b549a826fe7657106498589110814149  main.js
 3745ce6b32234e67fc1dc78c12426110  tsconfig.json
 f9b8438f1c3b2e229b77dc9e7ca239e1  plugin.config.json
 
 # 源码（改这里）
-e81bf868cf9b48ea0fe52c45150cf545  lib/alarm.ts
+f1fcd8e94b53c4cc0a462ad943b611fa  lib/alarm.ts
 f45cf98c1f93501a70915e56ca8b14a0  lib/config.ts
 7b17e805e3d5e9586ea0f1540f562eb4  lib/core.ts
 7ac875c77f70886513f06356045cd6db  lib/globals.d.ts
-8d9d551358c1e3e1505b4dd6f7b23e2d  lib/net.ts
-8abb9bd002bbbcea3c44d1845aaa99c4  lib/svgs.ts
-2cd5e2c32906530e167f50d09e08fb7d  lib/types.ts
-7753e62b760b3679f1ef150eea00169b  lib/ui.ts
+d1ef4430da5cf64a42d06bc1e5db3946  lib/net.ts
+43f04f2c77ed731a4eb550980d263bfe  lib/svgs.ts
+c37b9b820cdf172814c07df8dad6a2d6  lib/types.ts
+6909c66e4c14f5d40a258cbd98a63f32  lib/ui.ts
 d2a04846436f5289e5a9689512fd94ad  lib/wording.ts
 
 # 编译产物（运行时加载这份；不要直接改）
-cebfbda5feed424df44edd4616275286  lib/alarm.js
+cb8ef3aad134af9988cd728c5e8f3179  lib/alarm.js
 89a55ff28fb0967fc5165a96274094dc  lib/config.js
 af2fb8b6fb953c4a53b2b9e98b8ddb5f  lib/core.js
-b03ef996614981b6a192bd812f0b0676  lib/net.js
-e50347fd5ccb25370c4309b3f18a00c7  lib/svgs.js
+4330b2dd5fcd3f89b7c30060950f93af  lib/net.js
+9bf56e4bac8b2ecf373ffdb01e09d0ab  lib/svgs.js
 8963201168a2449f79025884824955f2  lib/types.js
-8f3bbc6d973bfb514b8419e63f6ea22f  lib/ui.js
+e52026b74f0965eb38314d6af393afca  lib/ui.js
 7325c28b13ffb9d78f9b833949ffe82e  lib/wording.js
 
 # 自检
-ac94433bb94dadefd1620936efea0e92  selfcheck.js
+d9d0809dc21ea589f9bc9a1807ffc3a2  selfcheck.js
 2fa9350a9174a5ec3c2676a939674059  tools/selfcheck-regressions.js
-2c5a20ad78c2b6c8fe3ccd8ab768d13b  tools/verify_bundle.sh
+0d14a993e70c1acfc89240947d11d2f7  tools/verify_bundle.sh
 ```
 
 > 编译（套件内自带 tsc；换机器用 `TSC_BIN` / `ANNO_DEVKIT` 覆盖 `verify_bundle.sh` 里的默认路径）：
@@ -101,4 +124,8 @@ ac94433bb94dadefd1620936efea0e92  selfcheck.js
 >
 > `lib/core.ts` 与 `lib/wording.ts` 只加类型标注/注释，算法口径与 2.1.1 版逐项一致
 > （47 组输出 18,814 字节完全一致）；2026-12-13 第三轮又把 `levelFeel()` 的形参标注由 `number`
-> 改成 `string`——**类型擦除，产物里的函数体逐字未变**，因此仍不需要与 `rain_forecast.py` 重新对拍。
+> 改成 `string`——**类型擦除，产物里的函数体逐字未变**。
+>
+> **2026-12-13 第五轮**：这两个文件（及它们的编译产物）的 git blob 哈希与 HEAD 逐一相同，
+> 即本轮**一行未动**；即便如此仍实跑了一次全量对拍——**546 项、归一化后 0 差异**
+> （原始输出仅 3 处 Python 元组 vs JS 数组的类型表示差异，数值逐格相同）。

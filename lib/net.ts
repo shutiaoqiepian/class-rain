@@ -31,6 +31,8 @@ const DAILY_VARS = [
 
 const CACHE_VERSION = 1;
 const CACHE_STALE_HOURS = 6.0;
+/* 冷启动读快照的等待上限：initialize 的 10 秒预算里，存储读不该占大头 */
+const HYDRATE_TIMEOUT_MS = 2000;
 
 /* ---------------------------------------------------------------- 模型（B-3 / 2026-12-06）
  * 原来 buildUrl 不带 models=，Open-Meteo 走默认的 best_match：它每次自己在 ECMWF /
@@ -58,22 +60,58 @@ function buildUrl(cfg: PluginConfig, model?: string): string {
 }
 
 /* ------------------------------------------------------------------ HTTP */
-function rawRequest(mod: { request: Function }, options: Record<string, unknown>, timeoutMs: number): Promise<string> {
+/* 响应体上限：插件跑在公告栏主进程里，一个异常的大包会拖垮整个程序。
+   上游是固定的可信主机（证书正常校验），正常响应只有几十 KB；1 MB 足够宽松，
+   超过就主动断开，而不是无上限地往内存里堆。 */
+const MAX_BODY_BYTES = 1024 * 1024;
+
+/**
+ * 发一个 GET 请求并取回正文。
+ * timeoutMs 有两条：idleMs 是 socket 空闲超时（Node 的 req.setTimeout 语义，
+ * 每收到一个分片就重置），deadlineMs 是整个请求的硬上限——服务端慢速滴流时
+ * 只有前者会一直等下去。
+ */
+function rawRequest(mod: { request: Function }, options: Record<string, unknown>, timeoutMs: number, deadlineMs?: number): Promise<string> {
   return new Promise((resolve, reject) => {
     let req;
+    let settled = false;
+    let deadlineTimer: any = null;
+    const done = function (fn: () => void) {
+      if (settled) return;
+      settled = true;
+      if (deadlineTimer) { clearTimeout(deadlineTimer); deadlineTimer = null; }
+      fn();
+    };
     try {
       req = mod.request(options, res => {
         const chunks = [];
-        res.on("data", c => chunks.push(c));
+        let size = 0;
+        res.on("data", c => {
+          size += c.length;
+          if (size > MAX_BODY_BYTES) {
+            try { req.destroy(new Error("响应体超过 " + MAX_BODY_BYTES + " 字节上限")); } catch (e: any) { /* ignore */ }
+            done(() => reject(new Error("响应体超过 " + MAX_BODY_BYTES + " 字节上限")));
+            return;
+          }
+          chunks.push(c);
+        });
         res.on("end", () => {
           const body = Buffer.concat(chunks).toString("utf8");
-          if (res.statusCode >= 200 && res.statusCode < 300) resolve(body);
-          else reject(new Error("HTTP " + res.statusCode + ": " + body.slice(0, 200)));
+          if (res.statusCode >= 200 && res.statusCode < 300) done(() => resolve(body));
+          else done(() => reject(new Error("HTTP " + res.statusCode + ": " + body.slice(0, 200))));
         });
+        res.on("error", function (e: any) { done(() => reject(e)); });
       });
-    } catch (e) { reject(e); return; }
+    } catch (e) { done(() => reject(e)); return; }
     req.setTimeout(timeoutMs, () => { req.destroy(new Error("timeout " + timeoutMs + "ms")); });
-    req.on("error", reject);
+    req.on("error", (e: any) => done(() => reject(e)));
+    /* 硬上限：整体超时兜底，不受分片重置影响 */
+    if (deadlineMs && deadlineMs > 0) {
+      deadlineTimer = setTimeout(function () {
+        try { req.destroy(new Error("deadline " + deadlineMs + "ms")); } catch (e: any) { /* ignore */ }
+        done(() => reject(new Error("请求超过总时限 " + deadlineMs + "ms")));
+      }, deadlineMs);
+    }
     req.end();
   });
 }
@@ -81,10 +119,12 @@ function rawRequest(mod: { request: Function }, options: Record<string, unknown>
 /** ① 正常 HTTPS */
 function httpsGet(url: string, timeoutMs: number): Promise<string> {
   const u = new URL(url);
+  /* 硬上限取空闲超时的 2 倍：既给慢速但有进展的响应留余地，
+     又保证单次请求不会无限期挂住 */
   return rawRequest(https, {
     host: u.hostname, port: 443, path: u.pathname + u.search,
     method: "GET", headers: { "User-Agent": UA, "Accept": "application/json" },
-  }, timeoutMs);
+  }, timeoutMs, timeoutMs * 2);
 }
 
 /* ------------------------------------------------------------------ 校验 */
@@ -388,7 +428,12 @@ function setStore(next: KeyValueStore | null, onError?: (msg: string) => void): 
 async function hydrateCache(): Promise<boolean> {
   if (!store) return false;
   try {
-    const saved = await store.get<CacheEntry>(CACHE_KEY);
+    /* 加超时兜底：initialize 有 10 秒预算，store.get() 若一直不返回，
+       插件会判初始化失败、界面空白。宁可按「没有缓存」处理，也不能卡住启动。 */
+    const saved = await Promise.race([
+      store.get<CacheEntry>(CACHE_KEY),
+      new Promise<undefined>(function (resolve) { setTimeout(function () { resolve(undefined); }, HYDRATE_TIMEOUT_MS); }),
+    ]);
     if (!saved || typeof saved !== "object") return false;
     if (saved.cache_version !== CACHE_VERSION) return false;
     if (!validate(saved.raw)) return false;

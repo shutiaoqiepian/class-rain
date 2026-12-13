@@ -214,8 +214,9 @@ anno.mainwindow.webview.readyState.mountAllowed === true   // 唯一许可
 - [ ] 新增样式用的是 `em` 还是 `px`？放对函数了吗？
 - [ ] 改了 `core.js` / `wording.js` 的话，与主程序对拍了吗（0 差异）？
 - [ ] 改的是 `.ts` 吗？改完编译了没有（`docs/05`），`lib/*.js` 拷回来了没有？
-- [ ] 有没有偷偷用 `fs` / `os` / `path` / `dns` / 子进程？自检 `[8] 合规` 组会拦。
-- [ ] `node selfcheck.js` 还是 **79 项**全过吗（2026-12-13 复核 79/79；回归 `tools/selfcheck-regressions.js` 22/22；历史失败项见 `06` P0-3）？
+- [ ] 有没有偷偷用 `fs` / `os` / `path` / `dns` / 子进程？自检 `[8] 合规` 组会拦
+      （2026-12-13 起还拦 `node:` 前缀、动态 `require`、`process` / `__dirname` / `eval`）。
+- [ ] `node selfcheck.js` 还是 **83 项**全过吗（2026-12-13 第五轮复核 83/83；回归 `tools/selfcheck-regressions.js` 22/22；历史失败项见 `06` P0-3）？
 - [ ] `node "<套件>/tools/typescript/bin/tsc" -p tsconfig.json` 退出码是 **0** 吗？
   （非零 = 类型检查没过。产物照样会输出，别把「有产物」当成「编译通过」）
 

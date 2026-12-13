@@ -256,6 +256,46 @@ const BUILTIN_SAMPLE = (function () {
   ok(!/require\(\s*["'](fs|os|path|dns)["']\s*\)/.test(alarmSrc), "预警模块不读写文件、不自行解析 DNS");
   const mods = Array.from(allLibSrc.matchAll(/require\(\s*["']([a-z]+)["']\s*\)/g)).map(m => m[1]);
   ok(mods.every(m => m === "https"), "lib/ 只用 https 一个内置模块", "发现：" + (mods.join(",") || "无"));
+
+  /* C-4（2026-12-13 验收提出）：上面几条只盯 `.js` 产物里的固定字符串，
+     换成 `.ts` 源、换成 `node:` 前缀、写成动态 require 就全漏了。这里按**全包**扫一遍。
+     扫描对象 = main.js + lib/*.js（真正的运行时），比扫 .ts 更严：
+     编译产物才是宿主 require 进去的东西。 */
+  const RUNTIME_FILES = ["main.js"].concat(
+    fs.readdirSync(path.join(__dirname, "lib")).filter(f => f.endsWith(".js")).map(f => "lib/" + f));
+  const runtimeSrc = RUNTIME_FILES.map(f => fs.readFileSync(path.join(__dirname, f), "utf8")).join("\n");
+
+  /* 禁用的 Node 内置模块。相对路径（./lib/xxx.js）与 JSON 配置模块导入是允许的，
+     名单里的名字则一律不允许——包括 `node:fs` 这种带前缀的写法。 */
+  const BANNED = ["fs", "os", "path", "dns", "child_process", "net", "tls", "worker_threads",
+    "http", "http2", "crypto", "zlib", "vm", "cluster", "readline", "stream"];
+  const requireCalls = Array.from(runtimeSrc.matchAll(/require\(\s*(["'])([^"']+)\1\s*\)/g)).map(m => m[2]);
+  const banned = requireCalls.filter(s => {
+    const bare = s.replace(/^node:/, "");
+    return BANNED.indexOf(bare) >= 0;
+  });
+  ok(banned.length === 0, "运行时零原生 IO（含 node: 前缀写法）",
+    "发现：" + (banned.join(",") || "无"));
+
+  /* 动态 require：`require(x)` / `require(a + b)` / `require(`x`)` 都能绕过上面的白名单。
+     运行时只允许字面量 require，所以「非字面量」一律拦。 */
+  const dynamicReq = Array.from(runtimeSrc.matchAll(/require\(\s*(?!["'])/g)).length;
+  ok(dynamicReq === 0, "运行时没有动态 require（只允许字面量）", "发现 " + dynamicReq + " 处");
+
+  /* 进程与宿主内部对象：拿不到也用不上，出现即说明有人想绕开 SDK。 */
+  const forbiddenGlobals = ["process", "__dirname", "__filename", "globalThis.process",
+    "globalThis.require", "eval(", "new Function"].filter(k => runtimeSrc.includes(k));
+  ok(forbiddenGlobals.length === 0, "运行时没有 process / __dirname / eval 等绕行入口",
+    "发现：" + (forbiddenGlobals.join(",") || "无"));
+
+  /* 允许清单核对：运行时 require 的目标只能是三类——本包内部相对模块、
+     plugin.config.json（JSON 模块导入）、以及唯一允许的内置模块 https。
+     名单外的任何目标都会立刻暴露「悄悄引了新依赖」。 */
+  const isAllowed = s => /^\.\//.test(s) || s === "../plugin.config.json" || s === "https";
+  const outside = requireCalls.filter(s => !isAllowed(s));
+  ok(outside.length === 0, "运行时 require 只指向本包内部模块、配置与 https",
+    "名单外目标：" + (outside.join(",") || "无"));
+
   /* 持久化只能走 SDK 的 anno.storage：这里用同签名的假存储验证整条读写链路 */
   const fakeData = {};
   const fakeStore = {
