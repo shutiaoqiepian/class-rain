@@ -1,4 +1,6 @@
 "use strict";
+import type { Slot, Segment, Day, Banner, DayBrief, BarBrief, WxInfo, Drizzle, PluginConfig } from "./types";
+
 /**
  * wording.js —— 面向学生的文案
  *
@@ -15,7 +17,7 @@ const C = require("./core.js");
 const { MM_TRACE, RED, ORANGE, BLUE, GREEN, YELLOW, MM_RAIN } = C;
 
 /** 小时数 → 口语化时刻（7→"早上7点"） */
-function hourColloquial(h) {
+function hourColloquial(h: number): string {
   if (h === 24) return "半夜";
   if (h === 0) return "凌晨0点";
   if (h < 6) return "凌晨" + h + "点";
@@ -28,7 +30,7 @@ function hourColloquial(h) {
 }
 
 /** 时段口语化；起止同前缀时合并，避免「凌晨0点到凌晨1点」 */
-function segTimeColloquial(seg) {
+function segTimeColloquial(seg: { start: number; end: number; hours?: number }): string {
   if (seg.hours >= 12) return "大部分时间";
   const a = hourColloquial(seg.start), b = hourColloquial(seg.end);
   for (const pre of ["凌晨", "早上", "上午", "中午", "下午", "晚上", "夜里"]) {
@@ -39,7 +41,7 @@ function segTimeColloquial(seg) {
   return a + "到" + b;
 }
 
-function segWetText(seg) {
+function segWetText(seg: Segment): string {
   const [a, b] = C.segFocus(seg);
   return C.segTimeText({ start: a, end: b });
 }
@@ -51,7 +53,7 @@ function segWetText(seg) {
  * 之前三处各写各的选段逻辑（按钮取 segments[0] 不看时间、nextAlert 取第一个未结束的
  * alert 段、dayBrief 取第一个未结束的段），同一天会给出三个不同时段。
  */
-function pickUpcomingSeg(day, nowHour) {
+function pickUpcomingSeg(day: Day, nowHour: number): Segment | null {
   const segs = (day && day.segments) || [];
   if (typeof nowHour === "number" && isFinite(nowHour)) {
     let best = null;
@@ -68,7 +70,7 @@ function pickUpcomingSeg(day, nowHour) {
 /**
  * 一天的简略文案：返回 { head, stats:[[标签,值]...], note, tip, color, tag }
  */
-function dayBrief(day, cfg, nowHour) {
+function dayBrief(day: Day, cfg: PluginConfig, nowHour: number): DayBrief {
   if (!day || !day.valid) {
     return { head: "暂时没有预报数据", stats: [], note: "联网成功后会自动显示", tip: "", color: BLUE, tag: "" };
   }
@@ -79,7 +81,7 @@ function dayBrief(day, cfg, nowHour) {
   const tmax = day.tmax === null ? "—" : C.pyRound(day.tmax).toFixed(0);
 
   if (!segs.length) {
-    const dz = day.drizzle || {};
+    const dz = day.drizzle || ({} as Drizzle);
     if (dz.count) {
       const n = dz.count;
       const hrs = dz.hours || [];
@@ -168,7 +170,7 @@ function dayBrief(day, cfg, nowHour) {
  * 横幅：返回 { title, sub, bg, accent, icon }
  * width: 页面宽度，< 900 时走精简副标题（和主程序同一阈值）
  */
-function bannerTexts(days, cfg, nowHour, width, fetchedAt, error, nowFrac) {
+function bannerTexts(days: Day[], cfg: PluginConfig, nowHour: number, width: number, fetchedAt: string, error: string | null, nowFrac?: number): Banner {
   const nowF = (typeof nowFrac === "number" && isFinite(nowFrac)) ? nowFrac : nowHour;
   const thr = cfg.alert_threshold;
   const alert = (days && days.length) ? C.nextAlert(days, nowHour, thr) : null;
@@ -286,7 +288,7 @@ function bannerTexts(days, cfg, nowHour, width, fetchedAt, error, nowFrac) {
 const WX_RAIN_MM = 0.1;
 
 /** 这一小时算不算"在下雨/雪" */
-function slotIsWet(slot) {
+function slotIsWet(slot: Slot | null): boolean {
   if (!slot) return false;
   return (slot.prcp || 0) >= WX_RAIN_MM || (slot.code || 0) >= 80;
 }
@@ -317,12 +319,12 @@ function wxFamily(code, wet) {
   return "晴";
 }
 
-function schoolWindows(cfg) {
+function schoolWindows(cfg: PluginConfig): number[][] {
   const v = (cfg && cfg.school_hours) || C.DEFAULT_SCHOOL_HOURS;
   return Array.isArray(v) && v.length ? v : C.DEFAULT_SCHOOL_HOURS;
 }
 
-function inSchool(hour, wins) {
+function inSchool(hour: number, wins: number[][]): boolean {
   for (let i = 0; i < wins.length; i++) {
     if (hour >= wins[i][0] && hour < wins[i][1]) return true;
   }
@@ -333,7 +335,7 @@ function inSchool(hour, wins) {
  * 当天总观天气：{ code, family, wet, found }
  * 取在校时段内权重最高的一小时；在校时段全空则退回全天。
  */
-function weatherOf(day, cfg) {
+function weatherOf(day: Day | null | undefined, cfg?: PluginConfig): WxInfo | null {
   if (!day || !day.slots) return { code: null, family: "", wet: false, found: false };
   const wins = schoolWindows(cfg);
   let best = null, bestW = -1, wetAny = false, foundInSchool = false;
@@ -357,7 +359,7 @@ function weatherOf(day, cfg) {
 }
 
 /** 小时数 → 短时刻：13 → "13"；13.5 → "13:30" */
-function shortHour(h) {
+function shortHour(h: number): string {
   const v = Math.round(h * 60) / 60;
   const hh = Math.floor(v);
   const mm = Math.round((v - hh) * 60);
@@ -365,7 +367,7 @@ function shortHour(h) {
 }
 
 /** 浮动按钮上的时段：「12:00–17:00」（2026-12-05 用户要求用完整时刻） */
-function barTimeText(seg) {
+function barTimeText(seg: Segment | null): string {
   if (!seg) return "全天无雨";
   const f = C.segFocus(seg);
   const hhmm = function (h) {
@@ -405,7 +407,7 @@ const BAR_LEVEL_DESC = {
 const BAR_THUNDER_DESC = "雷雨交加";
 
 /** 段峰值 → 概率词 */
-function barProbWord(seg) {
+function barProbWord(seg: Segment): string {
   const p = seg && typeof seg.peak === "number" ? seg.peak : 0;
   if (p >= 70) return BAR_PROB_HIGH;
   if (p >= 40) return BAR_PROB_MID;
@@ -413,11 +415,11 @@ function barProbWord(seg) {
 }
 
 /** 雨大小档位 → 描述词（无匹配时回退到档位名本身） */
-function barLevelDesc(level) {
+function barLevelDesc(level: string): string {
   return Object.prototype.hasOwnProperty.call(BAR_LEVEL_DESC, level) ? BAR_LEVEL_DESC[level] : String(level || "");
 }
 
-function barBrief(day, cfg, nowHour) {
+function barBrief(day: Day | null, cfg: PluginConfig | null, nowHour: number): BarBrief {
   if (!day) return { word: "正在取数", time: "", icon: "cloud" };
   const wx = weatherOf(day, cfg);
   const segs = (day.segments && day.segments) || [];
@@ -435,7 +437,7 @@ function barBrief(day, cfg, nowHour) {
     time = "今天没雨了";
   } else if (!seg) {
     /* 没有成段雨：毛毛雨单独提示，其余一律「应该没雨」 */
-    const dz = day.drizzle || {};
+    const dz = day.drizzle || ({} as Drizzle);
     word = dz.count ? BAR_PROB_MID + " " + BAR_LEVEL_DESC["毛毛雨"] : BAR_PROB_NONE;
     time = barTimeText(null);
   } else {
@@ -466,7 +468,7 @@ function barBrief(day, cfg, nowHour) {
  * 「今天的雨已经下完」配一个橙色「记得带伞」胶囊这种自相矛盾。
  * 明天的雨不会丢——面板底部「另一日摘要条」仍然写着。
  */
-function bannerTextsToday(days, cfg, nowHour, width, fetchedAt, error, nowFrac) {
+function bannerTextsToday(days: Day[], cfg: PluginConfig, nowHour: number, width: number, fetchedAt: string, error: string | null, nowFrac?: number): Banner {
   const full = bannerTexts(days, cfg, nowHour, width, fetchedAt, error, nowFrac);
   if (!days || !days[0] || !days[0].valid) return full;
 

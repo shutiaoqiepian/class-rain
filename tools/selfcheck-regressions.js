@@ -48,9 +48,11 @@ const srcMain = fs.readFileSync(path.join(__dirname, "..", "main.ts"), "utf8");
 const srcUi = fs.readFileSync(path.join(__dirname, "..", "lib", "ui.js"), "utf8");
 ok(srcWording.includes("s.end <= nowHour") && srcWording.includes("s.start < best.start"), "选段按 start 取最早");
 ok(srcMain.includes("fresh.length && alarm.length"), "空预警不覆盖旧预警");
-ok(srcAlarm.includes("resolveViaPublicDns") && srcAlarm.includes("PUBLIC_DNS"), "预警 DNS 回退存在");
+/* 2026-12-13 人工基线：HANDOFF 要求插件不接管 DNS，alarm.js 的解析已移除，断言随之反转 */
+ok(!/require\(["']dns["']\)/.test(srcAlarm) && !srcAlarm.includes("resolveViaPublicDns") && !srcAlarm.includes("PUBLIC_DNS"),
+  "预警已不自行解析 DNS（按 12-13 人工基线）");
 ok(srcMain.includes("refreshPromise") && srcMain.includes("function refresh()"), "刷新去重存在");
-ok(srcMain.includes(String.fromCharCode(118,101,114,115,105,111,110,58,32,34,50,46,49,46,49,34)), "版本号是 2.1.1");
+ok(srcMain.includes(String.fromCharCode(118,101,114,115,105,111,110,58,32,34,50,46,50,46,48,34)), "版本号是 2.2.0");
 ok(!srcUi.includes(String.fromCharCode(105,100,61,34,99,114,112,45,120,34)), "顶部 ✕ 已移除");
 ok(srcUi.includes(String.fromCharCode(105,100,61,34,99,114,112,45,99,108,111,115,101,34)), "错误面板有关闭按钮");
 ok(srcUi.includes("本次请求：Open-Meteo"), "折叠区双文案保留");

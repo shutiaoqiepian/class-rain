@@ -1,4 +1,6 @@
 "use strict";
+import type { PluginConfig, AlarmItem } from "./types";
+
 /**
  * alarm.js —— 气象预警（原样转述中国气象局公开发布）
  *
@@ -9,9 +11,6 @@
  *
  * 为什么必须有第 3 道关：省台常发「全省大雾」但正文只写某段高速，那是给司机看的。
  */
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
 const https = require("https");
 
 /* ------------------------------------------------------------------ 日志 */
@@ -19,8 +18,8 @@ const https = require("https");
    lib 层不直接持有宿主对象，由 main.ts 在 initialize 时注入；
    未注入时静默跳过，日志失败也不影响主流程（logger 本身不抛错）。 */
 let sdkLogger = null;
-function setLogger(logger) { sdkLogger = logger || null; }
-function log(level, msg) {
+function setLogger(logger: { info?: Function; warn?: Function; error?: Function } | null): void { sdkLogger = logger || null; }
+function log(level: string, msg: string): void {
   try {
     if (sdkLogger && typeof sdkLogger[level] === "function") {
       sdkLogger[level]("[class-rain/alarm] " + msg);
@@ -90,17 +89,13 @@ const ALARM_OTHER_PLACES = [
   "西沙",
 ];
 const ALARM_BODY_MAX = 8;
-const ALARM_CACHE_PATH = path.join(
-  os.homedir(),
-  ".class_rain_forecast_alarm_plugin.json",
-);
 const UA = "ClassRainForecast-Plugin/1.0 (school announcer)";
 
 /* ------------------------------------------------------------------ HTTP */
 /* 2026-12-06 审查整改（SEC-001 / SEC-002）：只走 HTTPS，证书正常校验。
    不再有明文 HTTP 通路，也不再关闭证书校验。
    已实测 https://www.nmc.cn/rest/findAlarm 返回 200（与 http 同内容同长度）。 */
-function httpsOnce(host, pathAndQuery, timeoutMs) {
+function httpsOnce(host: string, pathAndQuery: string, timeoutMs: number): Promise<string> {
   return new Promise(function (resolve, reject) {
     const opts = {
       host: host,
@@ -155,7 +150,7 @@ async function fetchHTML(url, timeoutMs, quick) {
 
 /* ------------------------------------------------------------------ 判定 */
 /** 「海南省海口市气象台发布暴雨橙色预警信号」→ [发布单位, 预警名] */
-function alarmSplit(title) {
+function alarmSplit(title?: string): [string, string] {
   const s = String(title || "").trim();
   const m = s.match(/^(.*?)发布(.+)$/);
   if (!m) return ["", s];
@@ -163,7 +158,7 @@ function alarmSplit(title) {
 }
 
 /** 影响范围是否覆盖本校 */
-function scopeOk(issuer, body, cfg, signal) {
+function scopeOk(issuer: string, body: string, cfg: PluginConfig, signal?: string): boolean {
   const city = String(cfg.alarm_city || "").trim();
   const district = String(cfg.alarm_district || "").trim() || "美兰";
   const prov = String(cfg.alarm_province || "").trim();
@@ -215,7 +210,7 @@ function scopeOk(issuer, body, cfg, signal) {
 }
 
 /** 三道关全过才留 */
-function alarmKeep(issuer, cfg, signal, body) {
+function alarmKeep(issuer: string, cfg: PluginConfig, signal: string, body: string): boolean {
   if (!issuer) return false;
   const city = String(cfg.alarm_city || "").trim();
   const prov = String(cfg.alarm_province || "").trim();
@@ -349,7 +344,7 @@ async function fetchAlarms(cfg) {
 
 /* ------------------------------------------------------------------ 展示 */
 /** 预警级别 → [文字色, 胶囊底色] */
-function alarmStyle(level) {
+function alarmStyle(level?: string): string[] {
   return (
     {
       红色: ["#c43636", "#fdecec"],
@@ -361,7 +356,7 @@ function alarmStyle(level) {
 }
 
 /** 「2026/11/14 03:10」→ 当天只留时刻，跨天保留月日 */
-function alarmTimeText(t) {
+function alarmTimeText(t?: string): string {
   const s = String(t || "").trim();
   const m = s.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})\s+(\d{1,2}:\d{2})$/);
   if (!m) return s;
@@ -375,29 +370,20 @@ function alarmTimeText(t) {
   return m[2] + "/" + m[3] + " " + m[4];
 }
 
-/* ------------------------------------------------------------------ 缓存 */
-function saveCache(items) {
-  try {
-    fs.writeFileSync(
-      ALARM_CACHE_PATH,
-      JSON.stringify({ at: Date.now(), items: items }),
-      "utf8",
-    );
-  } catch (e) {
-    log("warn", "预警缓存写入失败：" + String((e && e.message) || e));
-  }
+/* ------------------------------------------------------------------ 缓存
+   只在内存里留一份：插件不允许自己读写文件，SDK 也没有提供存储接口。
+   影响：重启后第一条预警要等一次刷新（最长 20 分钟去重窗口），界面显示
+   「正在取数」而不是空白。 */
+let memoryAlarmCache = { at: 0, items: [] };
+
+function saveCache(items: AlarmItem[]): void {
+  memoryAlarmCache = { at: Date.now(), items: Array.isArray(items) ? items : [] };
 }
-function loadCache(maxMinutes) {
-  try {
-    const d = JSON.parse(fs.readFileSync(ALARM_CACHE_PATH, "utf8"));
-    if (!d || !Array.isArray(d.items)) return null;
-    if (Date.now() - Number(d.at || 0) > (maxMinutes || 180) * 60000)
-      return null;
-    return d.items;
-  } catch (e) {
-    log("warn", "预警缓存读取失败：" + String((e && e.message) || e));
-    return null;
-  }
+
+function loadCache(maxMinutes?: number): AlarmItem[] | null {
+  if (!Array.isArray(memoryAlarmCache.items)) return null;
+  if (Date.now() - Number(memoryAlarmCache.at || 0) > (maxMinutes || 180) * 60000) return null;
+  return memoryAlarmCache.items;
 }
 
 module.exports = {

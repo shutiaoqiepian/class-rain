@@ -1,4 +1,6 @@
 "use strict";
+import type { RawForecast, PluginConfig, CacheEntry, FetchResult } from "./types";
+
 /**
  * net.js —— 取数与缓存
  *
@@ -11,11 +13,8 @@
  *   第 ② 层原本就是为了解决「系统 DNS 慢/挂」，改成 HTTPS 之后这个能力没丢。
  * 不再有任何降级到明文 HTTP 或免证书的路径。
  */
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
+/* 只用到 https：缓存放内存、DNS 与代理交给系统，不再碰文件系统与 dns 模块 */
 const https = require("https");
-const dns = require("dns");
 
 const API_HOST = "api.open-meteo.com";
 const API_PATH = "/v1/forecast";
@@ -33,10 +32,7 @@ const DAILY_VARS = [
 ].join(",");
 
 const CACHE_VERSION = 1;
-const CACHE_PATH = path.join(os.homedir(), ".class_rain_forecast_plugin_cache.json");
 const CACHE_STALE_HOURS = 6.0;
-
-const PUBLIC_DNS = ["223.5.5.5", "119.29.29.29"];
 
 /* ---------------------------------------------------------------- 模型（B-3 / 2026-12-06）
  * 原来 buildUrl 不带 models=，Open-Meteo 走默认的 best_match：它每次自己在 ECMWF /
@@ -49,7 +45,7 @@ const MODEL_FALLBACK = "best_match";
 const MODEL_FALLBACK_AFTER_SECONDS = 15;
 
 /* ------------------------------------------------------------------ URL */
-function buildUrl(cfg, model) {
+function buildUrl(cfg: PluginConfig, model?: string): string {
   const mdl = String(model || (cfg && cfg.forecast_model) || MODEL_PRIMARY);
   const q = [
     "latitude=" + encodeURIComponent(cfg.latitude),
@@ -64,7 +60,7 @@ function buildUrl(cfg, model) {
 }
 
 /* ------------------------------------------------------------------ HTTP */
-function rawRequest(mod, options, timeoutMs) {
+function rawRequest(mod: { request: Function }, options: Record<string, unknown>, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     let req;
     try {
@@ -85,35 +81,11 @@ function rawRequest(mod, options, timeoutMs) {
 }
 
 /** ① 正常 HTTPS */
-function httpsGet(url, timeoutMs) {
+function httpsGet(url: string, timeoutMs: number): Promise<string> {
   const u = new URL(url);
   return rawRequest(https, {
     host: u.hostname, port: 443, path: u.pathname + u.search,
     method: "GET", headers: { "User-Agent": UA, "Accept": "application/json" },
-  }, timeoutMs);
-}
-
-/** ③ 公共 DNS 解析出 IP */
-function resolveViaPublicDns(host, timeoutMs) {
-  return new Promise(resolve => {
-    const r = new dns.Resolver();
-    r.setServers(PUBLIC_DNS);
-    let done = false;
-    const t = setTimeout(() => { if (!done) { done = true; resolve(null); } }, timeoutMs);
-    r.resolve4(host, (err, addrs) => {
-      if (done) return;
-      done = true; clearTimeout(t);
-      resolve(err || !addrs || !addrs.length ? null : addrs[0]);
-    });
-  });
-}
-
-/** ③ 直连 IP 的 HTTPS（保留 SNI，证书仍按域名校验） */
-function httpsGetViaIp(host, ip, pathAndQuery, timeoutMs) {
-  return rawRequest(https, {
-    host: ip, port: 443, path: pathAndQuery,
-    method: "GET", headers: { "User-Agent": UA, "Accept": "application/json", "Host": host },
-    servername: host,
   }, timeoutMs);
 }
 
@@ -124,14 +96,14 @@ function httpsGetViaIp(host, ip, pathAndQuery, timeoutMs) {
  *   · 整包是错误页被当成 JSON 解析出的对象（只有 code/message）
  *   · 数值数组里混进 null/NaN（Open-Meteo 缺测会这样）→ 概率雨量变成 NaN
  *   这里只加「结构性」检查，不改变任何已合法数据的判定结果。 */
-function validate(raw) {
+function validate(raw: RawForecast | null | undefined): boolean {
   if (!raw || typeof raw !== "object") return false;
   const h = raw.hourly;
   if (!h || !Array.isArray(h.time) || !h.time.length) return false;
   if (!Array.isArray(h.precipitation) && !Array.isArray(h.precipitation_probability)) return false;
   const n = h.time.length;
   /* 时间必须是可解析的 ISO 串，否则 bjNow/日期切分全错 */
-  if (!Number.isFinite(Date.parse(h.time[0]))) return false;
+  if (!Number.isFinite(Date.parse(String(h.time[0])))) return false;
   /* 同属 hourly 的数组长度必须一致 */
   for (const k of ["precipitation", "precipitation_probability", "weather_code", "temperature_2m"]) {
     if (Array.isArray(h[k]) && h[k].length !== n) return false;
@@ -146,29 +118,12 @@ function validate(raw) {
   return true;
 }
 
-/** 两路并发取一个主机（HTTPS 直连 + 公共 DNS 解析出 IP 后直连，保留 SNI）。
- *  返回 { body, name } 或 null。不解析 JSON、不校验结构——交给调用方。
- *  供 forecast（raceOnce）与 archive 观测（lib/obs.js）复用。 */
+/** 取一个主机的原始响应。返回 { body, name } 或 null；不解析 JSON、不校验结构。 */
 async function raceGet(host, pathAndQuery, timeoutMs) {
-  return await new Promise(resolve => {
-    let pending = 2;
-    let settled = false;
-    const done = v => { if (!settled) { settled = true; resolve(v); } };
-    Promise.resolve()
-      .then(() => httpsGet("https://" + host + pathAndQuery, timeoutMs))
-      .then(body => done({ body: body, name: "HTTPS直连" }))
-      .catch(() => {})
-      .finally(() => { pending -= 1; if (pending === 0 && !settled) done(null); });
-    Promise.resolve()
-      .then(async () => {
-        const ip = await resolveViaPublicDns(host, timeoutMs);
-        if (!ip) throw new Error("DNS 解析失败");
-        return httpsGetViaIp(host, ip, pathAndQuery, timeoutMs);
-      })
-      .then(body => done({ body: body, name: "公共DNS直连" }))
-      .catch(() => {})
-      .finally(() => { pending -= 1; if (pending === 0 && !settled) done(null); });
-  });
+  try {
+    const body = await httpsGet("https://" + host + pathAndQuery, timeoutMs);
+    return { body: body, name: "HTTPS直连" };
+  } catch (e) { return null; }
 }
 
 /* ------------------------------------------------------------------ 多模式融合（R5）
@@ -179,7 +134,7 @@ async function raceGet(host, pathAndQuery, timeoutMs) {
  *   概率取多模式平均；雨量取中位；其余标量取均值；CAPE 取中位；
  *   weather_code 取多数票（平票回落到主模型）；日出日落取主模型。
  * 任何必需数组缺失/长度不齐 → 返回 null（上层回落单模型）。 */
-function multiModelsOf(cfg) {
+function multiModelsOf(cfg: PluginConfig): string[] {
   const s = String((cfg && cfg.forecast_models) || "").trim();
   if (!s) return [];
   const arr = s.split(",").map(x => x.trim()).filter(Boolean);
@@ -202,7 +157,7 @@ function majorityCode(vals, cols, models, primary, i) {
   return best;
 }
 
-function aggregateMultiModel(raw, models, primary) {
+function aggregateMultiModel(raw: RawForecast, models: string[], primary: string): RawForecast | null {
   if (!raw || typeof raw !== "object") return null;
   if (!Array.isArray(models) || models.length < 2) return null;
   const h = raw.hourly;
@@ -263,8 +218,9 @@ function aggregateMultiModel(raw, models, primary) {
     for (const m of models) { if (Array.isArray(d[key + "_" + m])) return d[key + "_" + m].slice(); }
     return null;
   };
-  daily.sunrise = pickPrimary("sunrise");
-  daily.sunset = pickPrimary("sunset");
+  const dayCols: Record<string, unknown[]> = daily;
+  dayCols.sunrise = pickPrimary("sunrise") || [];
+  dayCols.sunset = pickPrimary("sunset") || [];
 
   return {
     latitude: raw.latitude, longitude: raw.longitude,
@@ -280,11 +236,11 @@ function aggregateMultiModel(raw, models, primary) {
 /* R5：多模式响应的结构校验。多模式下各变量按「变量名_模型名」后缀返回，
    单模型的 validate() 不认这种结构，所以这里单独校验：
    每个模型、每个必需变量的数组都要齐，缺一个都判失败（宁可回落单模型）。 */
-function validateMulti(raw, models) {
+function validateMulti(raw: RawForecast | null | undefined, models: string[]): boolean {
   if (!raw || typeof raw !== "object") return false;
   const h = raw.hourly;
   if (!h || !Array.isArray(h.time) || !h.time.length) return false;
-  if (!Number.isFinite(Date.parse(h.time[0]))) return false;
+  if (!Number.isFinite(Date.parse(String(h.time[0])))) return false;
   const n = h.time.length;
   if (!Array.isArray(models) || models.length < 2) return false;
   const hourlyVars = ["precipitation_probability", "precipitation", "weather_code",
@@ -300,47 +256,29 @@ function validateMulti(raw, models) {
   return true;
 }
 
-/* ------------------------------------------------------------------ 竞速 */
-/** 一轮：四条通路并发，谁先回来用谁。返回 {raw, name} 或 null */
+/* ------------------------------------------------------------------ 单次请求 */
+/** 一次请求。返回 {raw, name} 或 null；失败原因记在 raceErrors 里给上层拼日志 */
 let raceErrors = {};
 
 async function raceOnce(cfg, timeoutMs, model, validateFn) {
   raceErrors = {};
   const url = buildUrl(cfg, model);
-  const u = new URL(url);
-  const pq = u.pathname + u.search;
+  const name = "HTTPS直连";
   const okRaw = validateFn || validate;
-
-  const calls = [];
-  calls.push(["HTTPS直连", () => httpsGet(url, timeoutMs)]);
-  calls.push(["公共DNS直连", async () => {
-    const ip = await resolveViaPublicDns(API_HOST, Math.min(2500, timeoutMs * 1000) / 1000 * 1000);
-    if (!ip) throw new Error("DNS 解析失败");
-    return httpsGetViaIp(API_HOST, ip, pq, timeoutMs);
-  }]);
-
-  return await new Promise(resolve => {
-    let pending = calls.length;
-    let settled = false;
-    for (const [name, fn] of calls) {
-      Promise.resolve()
-        .then(fn)
-        .then(body => {
-          if (settled) return;
-          let raw;
-          try { raw = JSON.parse(body); } catch (e) { throw new Error("JSON 解析失败"); }
-          if (!okRaw(raw)) throw new Error("数据结构不合法");
-          settled = true;
-          resolve({ raw: raw, name: name });
-        })
-        .catch(e => { raceErrors[name] = String((e && e.message) || e); })
-        .finally(() => { pending -= 1; if (pending === 0 && !settled) { settled = true; resolve(null); } });
-    }
-  });
+  try {
+    const body = await httpsGet(url, timeoutMs);
+    let raw;
+    try { raw = JSON.parse(body); } catch (e) { throw new Error("JSON 解析失败"); }
+    if (!okRaw(raw)) throw new Error("数据结构不合法");
+    return { raw: raw, name: name };
+  } catch (e) {
+    raceErrors[name] = String((e && e.message) || e);
+    return null;
+  }
 }
 
 /** 轮间退避：0.6 → 0.9 → 1.4 → 2.2 → 3.4 → 5（封顶） */
-function backoffMs(round) {
+function backoffMs(round: number): number {
   const r = Math.max(1, Math.trunc(round || 1));
   return Math.min(5000, 600 * Math.pow(1.55, r - 1));
 }
@@ -351,7 +289,7 @@ function backoffMs(round) {
  * 返回 { raw, source, fetchedAt, error }
  */
 /** 单个模型跑一轮「重试风暴」：预算内反复重试，返回 {raw, source, error, rounds} */
-async function runStorm(cfg, model, budgetMs, onProgress, startedAt, validateFn) {
+async function runStorm(cfg: PluginConfig, model: string, budgetMs: number, onProgress?: (round: number, sec: number, model?: string) => void, startedAt?: number, validateFn?: (raw: RawForecast) => boolean) {
   const perTryMs = Math.max(2000, Math.min(30000, (cfg.fetch_timeout_seconds || 6) * 1000));
   const cap = Math.max(0, Number(budgetMs) || 0);
   const start = startedAt || Date.now();
@@ -385,7 +323,7 @@ async function runStorm(cfg, model, budgetMs, onProgress, startedAt, validateFn)
  *   model —— 这次**实际**用的模型 id（回落了就是 best_match），页脚照这个显示
  *   url   —— 这次**实际**请求的完整网址（A-1 留证）
  */
-async function fetchWeather(cfg, onProgress) {
+async function fetchWeather(cfg: PluginConfig, onProgress?: (round: number, sec: number, model?: string) => void): Promise<FetchResult> {
   const budgetMs = Math.max(0, (cfg.fetch_retry_seconds === undefined ? 120 : cfg.fetch_retry_seconds) * 1000);
   const start = Date.now();
   const primary = String(cfg.forecast_model || MODEL_PRIMARY);
@@ -431,28 +369,78 @@ async function fetchWeather(cfg, onProgress) {
     model: "", url: buildUrl(cfg, primary), fallback: true, rounds: r1.rounds + r2.rounds };
 }
 
-function nowText() {
+function nowText(): string {
   const d = new Date();
   const p = n => String(n).padStart(2, "0");
   return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " +
     p(d.getHours()) + ":" + p(d.getMinutes());
 }
 
-/* ------------------------------------------------------------------ 缓存 */
-function loadCache() {
+/* ------------------------------------------------------------------ 缓存
+ * 内存是热路径，持久化交给 SDK 的 anno.storage（按插件 ID 隔离、异步、原子落盘），
+ * 插件自己不碰文件。启动时 hydrateCache() 读回上一次成功的快照，
+ * 取数成功后 saveCache() 顺手异步写回；写失败只记日志，不影响播报。 */
+let memoryCache: CacheEntry | null = null;
+
+/** 只用到这三个方法，便于自检用假实现替身 */
+export interface KeyValueStore {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  set<T = unknown>(key: string, value: T): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+const CACHE_KEY = "forecast-snapshot";
+let store: KeyValueStore | null = null;
+let storeErrorLog: (msg: string) => void = function () {};
+
+/** initialize 时注入 anno.storage 与日志出口 */
+function setStore(next: KeyValueStore | null, onError?: (msg: string) => void): void {
+  store = next;
+  if (typeof onError === "function") storeErrorLog = onError;
+}
+
+/** 从持久化存储读回上次的快照；返回是否读到可用数据。失败静默（当没有缓存） */
+async function hydrateCache(): Promise<boolean> {
+  if (!store) return false;
   try {
-    const d = JSON.parse(fs.readFileSync(CACHE_PATH, "utf8"));
-    if (!d || d.cache_version !== CACHE_VERSION) return null;
-    if (!validate(d.raw)) return null;
-    return d;
-  } catch (e) { return null; }
+    const saved = await store.get<CacheEntry>(CACHE_KEY);
+    if (!saved || typeof saved !== "object") return false;
+    if (saved.cache_version !== CACHE_VERSION) return false;
+    if (!validate(saved.raw)) return false;
+    memoryCache = saved;
+    return true;
+  } catch (e) {
+    storeErrorLog("读回天气快照失败（按无缓存处理）：" + String((e && (e as Error).message) || e));
+    return false;
+  }
+}
+
+/** 把当前内存快照写回存储。调用方不必 await（saveCache 内部 fire-and-forget） */
+async function persistCache(): Promise<void> {
+  if (!store || !memoryCache) return;
+  try {
+    await store.set(CACHE_KEY, memoryCache);
+  } catch (e) {
+    storeErrorLog("写入天气快照失败（不影响本次播报）：" + String((e && (e as Error).message) || e));
+  }
+}
+
+function loadCache(): CacheEntry | null {
+  if (!memoryCache) return null;
+  if (memoryCache.cache_version !== CACHE_VERSION) return null;
+  if (!validate(memoryCache.raw)) return null;
+  return memoryCache;
+}
+
+function clearCache(): void {
+  memoryCache = null;
 }
 
 /** A-1 / A-2（2026-12-06）：留证。
  *  把「请求了哪个网址、实际用了哪个模型、走的哪条通路、什么时候取的」写进缓存 meta。
  *  纯附加字段：旧缓存没有 meta 照样能读，因此不升 cache_version。 */
-function buildCachePayload(raw, fetchedAt, source, meta) {
-  const payload = { raw: raw, fetched_at: fetchedAt, source: source, cache_version: CACHE_VERSION };
+function buildCachePayload(raw: RawForecast, fetchedAt: string, source: string, meta?: Record<string, unknown>): CacheEntry {
+  const payload: CacheEntry = { raw: raw, fetched_at: fetchedAt, source: source, cache_version: CACHE_VERSION };
   const m = (meta && typeof meta === "object") ? meta : {};
   payload.meta = {
     model: String(m.model || ""),
@@ -465,15 +453,16 @@ function buildCachePayload(raw, fetchedAt, source, meta) {
   return payload;
 }
 
-function saveCache(raw, fetchedAt, source, meta) {
+function saveCache(raw: RawForecast, fetchedAt: string, source: string, meta?: Record<string, unknown>): boolean {
   try {
-    fs.writeFileSync(CACHE_PATH, JSON.stringify(buildCachePayload(raw, fetchedAt, source, meta)), "utf8");
+    memoryCache = buildCachePayload(raw, fetchedAt, source, meta);
+    void persistCache();   /* 异步落盘；失败只记日志，不阻塞播报 */
     return true;
   } catch (e) { return false; }
 }
 
 /** 读缓存里的留证信息；旧缓存没有 meta 时返回全空串，不报错 */
-function cacheMeta(cache) {
+function cacheMeta(cache?: CacheEntry | null): { model: string; url: string; transport: string; fetched_at: string } {
   const m = (cache && cache.meta) || {};
   return {
     model: String(m.model || ""),
@@ -484,14 +473,14 @@ function cacheMeta(cache) {
 }
 
 /** 缓存年龄（小时）；解析失败返回 null */
-function cacheAgeHours(cache) {
+function cacheAgeHours(cache?: CacheEntry | null): number | null {
   if (!cache || !cache.fetched_at) return null;
   const t = Date.parse(String(cache.fetched_at).replace(" ", "T"));
   if (!isFinite(t)) return null;
   return (Date.now() - t) / 3600000;
 }
 
-function isStale(cache) {
+function isStale(cache?: CacheEntry | null): boolean {
   /* ROBUST-006：fetched_at 缺失/非法时，cacheAgeHours 返回 null。
      旧写法「null 就当没过期」会让坏缓存永远不失效，这里改判为过期。 */
   if (!cache) return true;
@@ -503,7 +492,8 @@ function isStale(cache) {
 module.exports = {
   buildUrl, validate, validateMulti, raceOnce, raceGet, fetchWeather, runStorm, backoffMs, getRaceErrors: () => raceErrors,
   multiModelsOf, aggregateMultiModel, majorityCode,
-  loadCache, saveCache, cacheMeta, buildCachePayload, cacheAgeHours, isStale,
-  CACHE_PATH, CACHE_STALE_HOURS, HOURLY_VARS, DAILY_VARS,
+  loadCache, saveCache, clearCache, cacheMeta, buildCachePayload, cacheAgeHours, isStale,
+  setStore, hydrateCache, persistCache, CACHE_KEY,
+  CACHE_STALE_HOURS, HOURLY_VARS, DAILY_VARS,
   MODEL_PRIMARY, MODEL_FALLBACK, MODEL_FALLBACK_AFTER_SECONDS,
 };

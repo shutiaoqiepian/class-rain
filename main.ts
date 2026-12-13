@@ -2,92 +2,30 @@
 /**
  * class-rain —— 班级降水预报 · 公告栏插件
  *
- * 分层（本插件最要紧的一条纪律）：
- *   lib/core.js     纯算法：分段 / 分级 / 对流 / 概率校准（与 rain_forecast.py 逐条对齐）
- *   lib/wording.js  纯文案：横幅大字、简略卡文案
- *   lib/net.js      HTTPS 取数与缓存：域名直连 / DNS 直连，均校验证书
- *   lib/ui.js       纯界面：按原程序 1200×1054 的真实坐标还原版式
+ * 分层：
+ *   lib/core.js     纯算法：分段 / 分级 / 对流 / 概率校准（改它要与 rain_forecast.py 对拍）
+ *   lib/wording.js  纯文案：横幅大字、按钮短语、模型名
+ *   lib/net.js      取数与缓存：HTTPS 直连 / 公共 DNS 直连，均校验证书
+ *   lib/ui.js       纯界面：静态 HTML + CSS，面板内字号一律 em
+ *   lib/config.js   配置（值写在代码里，插件不读文件）
  *   main.ts         本文件：只做生命周期、挂载、点击、定时刷新
  *
  * 铁律：公告页不能执行脚本。交互一律 addEventListener 绑元素 id，
  * 不能用 onclick=""，也不能用元素级 querySelector（SDK v1 缺陷，恒返回空）。
  */
-const fs = require("fs");
-const path = require("path");
-
 const C = require("./lib/core.js");
 const W = require("./lib/wording.js");
 const N = require("./lib/net.js");
 const U = require("./lib/ui.js");
 const A = require("./lib/alarm.js");
-const H = require("./lib/history.js");
-const O = require("./lib/obs.js");
+const CFG = require("./lib/config.js");
 
 const PLUGIN_ID = "class-rain";
 
-const DEFAULTS = {
-  school: "海口市第四中学高中部",
-  latitude: 20.0293,
-  longitude: 110.3711,
-  timezone: "Asia/Shanghai",
-  forecast_mode: "conservative",
-  watch_threshold: 40,
-  alert_threshold: 70,
-  thunder_cape: 800,
-  short_heavy_mmh: 20.0,
-  school_hours: [[7.167, 11.917], [14.5, 17.833], [19, 22]],
-  refresh_minutes: 30,
-  fetch_timeout_seconds: 6,
-  fetch_retry_seconds: 120,
-  /* B-3（2026-12-06）：固定主模型 + 兜底模型。
-     原来不带 models= 参数，由 Open-Meteo 自己挑（best_match），挑到哪家不回显，
-     页脚写不出模型名。改成显式指定后，页脚写的名字和实际算出的数字才对得上。 */
-  forecast_model: "ecmwf_ifs025",
-  forecast_model_fallback: "best_match",
-  /* R5（2026-12-10）：多模式融合开关。空 = 只走 forecast_model（单模型）。
-     配 ≥2 个模型时单请求同取多套模式，概率取平均、雨量取中位；失败照旧回落单模型。 */
-  forecast_models: "",
-  model_fallback_after_seconds: 15,
-  barWidth: 240,
-  viewportWidth: 768,
-  barHeight: 68,
-  staleHours: 6,
-  alarm_enabled: true,
-  alarm_province: "海南",
-  alarm_city: "海口",
-  alarm_district: "美兰",
-  alarm_detail: true,
-  alarm_cache_minutes: 180,
-};
-
-const MODE_THRESHOLDS: Record<string, number[]> = {
-  conservative: [40, 70],
-  standard: [30, 60],
-  sensitive: [25, 50],
-};
-
-function loadConfig() {
-  const cfg: any = Object.assign({}, DEFAULTS);
-  let cfgErr = "";
-  const candidates = [
-    path.join(__dirname, "plugin.config.json"),
-    path.join(__dirname, "公告栏降水条.json"),
-  ];
-  for (const p of candidates) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(p, "utf8"));
-      for (const k of Object.keys(raw)) if (k in DEFAULTS) cfg[k] = raw[k];
-      break;
-    } catch (e: any) { cfgErr = String((e && e.message) || e); }
-  }
-  if (cfgErr) safeLog("warn", "配置文件读取失败，已回退默认值：" + cfgErr);
-  const mode = String(cfg.forecast_mode || "conservative");
-  if (MODE_THRESHOLDS[mode]) {
-    cfg.watch_threshold = MODE_THRESHOLDS[mode][0];
-    cfg.alert_threshold = MODE_THRESHOLDS[mode][1];
-  }
+/** 配置全部来自 lib/config.js（写死在代码里）；这里只补在校时段 */
+function loadConfig(): any {
+  const cfg: any = CFG.defaultConfig();
   cfg._school_hours = C.schoolHoursOf(cfg);
-  /* UI-001（2026-12-06）：不再读取学校校徽 / 书法校名图片，校名在 ui.js 里用普通字体写死 */
   return cfg;
 }
 
@@ -126,9 +64,6 @@ let openingPanel = false;
    表现为「点一下摘要条，面板自己又切了一次天」。冷却期内一律忽略。 */
 let panelGuardUntil = 0;
 let pollTimer: any = null;
-let obsTimer: any = null;      /* R0：首次观测回填的延迟定时器 */
-let obsInterval: any = null;   /* R0：每 6 小时一次的观测回填 */
-let lastObsBackfillAt = 0;
 
 function safeLog(level: string, msg: string) {
   try {
@@ -189,34 +124,6 @@ function healthOf() {
   return { label: "实时数据（" + (source || "未知通路") + "） · " + fetchedAt, short: "实时", color: "#117a52", tone: "ok" };
 }
 
-/* R0（观测真值闭环）：取数成功后，把未来小时的预报记进历史文件。
-   只写未来小时、幂等、失败静默——绝不阻塞刷新主流程。 */
-function recordForecasts() {
-  if (!days) return;
-  try {
-    const n = H.recordDay(days, config, { model: model, source: source, fetchedAt: fetchedAt });
-    if (n > 0) safeLog("info", "预报历史记录 +" + n + " 小时（累计 " + H.stats().total + "）");
-  } catch (e: any) { safeLog("warn", "预报历史记录失败：" + String(e && e.message)); }
-}
-
-/* R0：用 Open-Meteo Archive API 回填过去 72~24 小时真观测。失败静默，绝不碰降水主流程。 */
-const OBS_BACKFILL_INTERVAL_MS = 6 * 3600 * 1000;
-async function backfillObservations(force?: boolean) {
-  if (destroyed) return;
-  if (!force && Date.now() - lastObsBackfillAt < OBS_BACKFILL_INTERVAL_MS) return;
-  lastObsBackfillAt = Date.now();
-  try {
-    const obs = await O.backfillArchive(config, {});
-    if (destroyed) return;   /* ROBUST-007：卸载后在途结果直接丢弃 */
-    if (obs && obs.length) {
-      const n = H.mergeObs(obs);
-      safeLog("info", "观测回填 " + obs.length + " 小时，命中历史 " + n + " 条（已回填累计 " + H.stats().observed + "）");
-    }
-  } catch (e: any) {
-    safeLog("warn", "观测回填失败（不影响预报）：" + String(e && e.message));
-  }
-}
-
 let refreshPromise: any = null;
 
 function refresh() {
@@ -274,7 +181,6 @@ async function doRefresh() {
   }
   health = healthOf();
   recompute();
-  recordForecasts();   /* R0：记录历史，失败静默 */
   await paintBar();
   if (panelOpen) await renderPanel();
   } catch (e: any) {
@@ -464,7 +370,9 @@ function panelData() {
     health: { label: health.label, short: health.short, color: health.color },
     alarmNote: alarmNote,
     model: model,            /* B-3：页脚显示「数据来源 Open-Meteo · 模型 X」 */
-    sourceUrl: sourceUrl,    /* A-1：页脚悬停可看到本次完整请求网址 */
+    sourceUrl: sourceUrl,    /* A-1：「关于此插件」里可看到本次完整请求网址 */
+    fetchedAt: fetchedAt,    /* 「关于此插件」第五节的「本次请求」行 */
+    source: source,          /* 取数通路（HTTPS直连等） */
   };
 }
 
@@ -644,7 +552,7 @@ async function openInfo() {
     const el = await dom.createElement("div");
     await el.setAttribute("id", "cr-info");
     await el.setAttribute("data-anno-plugin", PLUGIN_ID);
-    await el.setInnerHTML(U.infoMarkup());
+    await el.setInnerHTML(U.infoMarkup(panelData()));
     await root.appendChild(el);
     if (destroyed || !annoRef) return;
     infoEl = el; infoOpen = true;
@@ -687,26 +595,16 @@ function startPolling() {
     void refresh();
     void refreshAlarm(false);
   }, ms);
-  /* R0：观测回填首次延迟 3 分钟（躲开初始化 10 秒预算），之后每 6 小时一次。 */
-  obsTimer = setTimeout(function () {
-    if (destroyed) return;
-    void backfillObservations(true);
-    obsInterval = setInterval(function () {
-      if (!destroyed) void backfillObservations(false);
-    }, OBS_BACKFILL_INTERVAL_MS);
-  }, 3 * 60000);
 }
 function stopPolling() {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-  if (obsTimer) { clearTimeout(obsTimer); obsTimer = null; }
-  if (obsInterval) { clearInterval(obsInterval); obsInterval = null; }
 }
 
 /* ------------------------------------------------------------------ 生命周期 */
 const plugin = {
   id: "class-rain",
   name: "班级降水预报",
-  version: "2.1.1",
+  version: "2.2.0",
 
   async initialize(anno: any) {
     /* COMPAT-001：同一进程内被重复 initialize（宿主重载插件）时，
@@ -715,6 +613,9 @@ const plugin = {
     annoRef = anno;
     destroyed = false;
     A.setLogger(anno.logger);   /* SDK 日志：lib 层失败点经 anno.logger 写 app.log */
+    /* 持久化只走 SDK 的 anno.storage（插件不碰文件）；读回上次快照给冷启动兜底 */
+    N.setStore(anno.storage || null, function (msg: string) { safeLog("warn", msg); });
+    try { await N.hydrateCache(); } catch (e: any) { safeLog("warn", "读回快照异常：" + String(e && e.message)); }
     config = loadConfig();
     safeLog("warn", "插件身份：id=" + plugin.id + " name=" + plugin.name + " version=" + plugin.version);
     safeLog("info", "初始化：模式=" + config.forecast_mode + " 阈值=" + config.watch_threshold + "/" + config.alert_threshold);
@@ -767,5 +668,6 @@ const plugin = {
   },
 };
 
-export const __internals = { loadConfig, DEFAULTS, MODE_THRESHOLDS };
+/* 给自检用的内部出口（宿主只认 default） */
+export const __internals = { loadConfig, DEFAULTS: CFG.DEFAULTS, MODE_THRESHOLDS: CFG.MODE_THRESHOLDS };
 export default plugin;

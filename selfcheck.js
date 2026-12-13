@@ -18,13 +18,61 @@ const C = require("./lib/core.js");
 const W = require("./lib/wording.js");
 const N = require("./lib/net.js");
 const U = require("./lib/ui.js");
-const CFG = JSON.parse(fs.readFileSync(path.join(__dirname, "plugin.config.json"), "utf8"));
+/* 配置的唯一生效来源是 lib/config.js（插件不读文件）；CFG 就是代码里的那份 */
+const CODED_CONFIG = require("./lib/config.js");
+const CFG = CODED_CONFIG.defaultConfig();
 CFG._school_hours = C.schoolHoursOf(CFG);
 let fails = 0, checks = 0;
 function ok(cond, name, detail) {
   checks++;
   if (cond) { console.log("  ✓ " + name); }
   else { fails++; console.log("  ✗ " + name + (detail ? "  → " + detail : "")); }
+}
+
+function pad2(n) { return String(n).padStart(2, "0"); }
+
+/** 把 "YYYY-MM-DD…" 前缀整体挪 delta 天，时间部分（T15:00 / T07:05）原样保留 */
+function shiftDayText(s, delta) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})([\s\S]*)$/.exec(String(s == null ? "" : s));
+  if (!m || !delta) return s;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta));
+  return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate()) + m[4];
+}
+
+function todayKeyBeijing() {
+  const d = new Date(Date.now() + 8 * 3600 * 1000);
+  return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate());
+}
+
+/**
+ * 把数据平移到「首日 = 今天」，只改日期前缀，不动数值。
+ * 原因：buildDays 用真实当前日期决定「今天/明天」，而缓存与内置样例的日期是写死的；
+ * 隔几天再跑，两天都会 valid=false，算法断言在空数据上"空过"、历史断言直接崩。
+ */
+function alignDatesToToday(raw, fetchedAt) {
+  if (!raw) return { raw: raw, fetchedAt: fetchedAt };
+  const first = (raw.hourly && raw.hourly.time && raw.hourly.time[0]) ||
+    (raw.daily && raw.daily.time && raw.daily.time[0]);
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(first || ""));
+  const t = /^(\d{4})-(\d{2})-(\d{2})/.exec(todayKeyBeijing());
+  if (!m || !t) return { raw: raw, fetchedAt: fetchedAt };
+  const baseMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const todayMs = Date.UTC(Number(t[1]), Number(t[2]) - 1, Number(t[3]));
+  const delta = Math.round((todayMs - baseMs) / 86400000);
+  if (!delta) return { raw: raw, fetchedAt: fetchedAt };
+  const shiftList = list => (Array.isArray(list) ? list.map(v => shiftDayText(v, delta)) : list);
+  const fix = obj => {
+    const out = Object.assign({}, obj || {});
+    out.time = shiftList(out.time);
+    for (const k of Object.keys(out)) {
+      if (/^(sunrise|sunset)/.test(k)) out[k] = shiftList(out[k]);
+    }
+    return out;
+  };
+  return {
+    raw: Object.assign({}, raw, { hourly: fix(raw.hourly), daily: fix(raw.daily) }),
+    fetchedAt: shiftDayText(fetchedAt, delta),
+  };
 }
 
 /* MAINT-005：内置最小样例数据（72 小时逐时 + 3 天逐日），字段与 Open-Meteo 真实响应一致 */
@@ -93,6 +141,8 @@ const BUILTIN_SAMPLE = (function () {
     raw = BUILTIN_SAMPLE.raw; fetchedAt = BUILTIN_SAMPLE.fetched_at; source = "内置样例";
     sampleOnly = true;
   }
+  const aligned = alignDatesToToday(raw, fetchedAt);
+  raw = aligned.raw; fetchedAt = aligned.fetchedAt;
   console.log("数据来源：" + source + " · " + fetchedAt);
 
   console.log("[2] 算法");
@@ -172,13 +222,19 @@ const BUILTIN_SAMPLE = (function () {
   ok(urlPrimary.startsWith("https://"), "请求仍是 HTTPS");
   const mData = Object.assign({}, data, { model: "ecmwf_ifs025", sourceUrl: urlPrimary });
   const panelHtmlM = U.panelMarkup(mData, CFG, nowH);
-  ok(panelHtmlM.includes("数据来源 Open-Meteo · ECMWF IFS"), "页脚写明实际使用的模型名");
-  ok(panelHtmlM.includes('title="本次请求：'), "页脚悬停可看到本次完整请求网址");
+  const infoHtmlM = U.infoMarkup(mData);
+  ok(infoHtmlM.includes("数据来源 Open-Meteo · ECMWF IFS"), "「关于此插件」写明实际使用的模型名");
+  ok(infoHtmlM.includes('title="本次请求：'), "「关于此插件」悬停可看到本次完整请求网址");
   ok(panelHtmlM.includes("非气象局官方预警，以学校通知为准"), "加了模型之后页脚免责声明仍在");
-  const panelHtmlF = U.panelMarkup(Object.assign({}, data, { model: "best_match" }), CFG, nowH);
-  ok(panelHtmlF.includes("自动择优") && !panelHtmlF.includes("ECMWF IFS"), "回落时页脚照实写「自动择优」，不冒充 ECMWF");
+  /* 2026-12-13 按开发者要求：数据来源与图表说明从页脚折叠条搬进「关于此插件」 */
+  ok(!panelHtmlM.includes("数据来源与图表说明") && infoHtmlM.includes("数据来源与图表说明"),
+    "数据来源与图表说明只在「关于此插件」里，页脚折叠条已移除");
+  const infoHtmlF = U.infoMarkup(Object.assign({}, data, { model: "best_match" }));
+  ok(infoHtmlF.includes("数据来源 Open-Meteo · 自动择优") && !infoHtmlF.includes("数据来源 Open-Meteo · ECMWF IFS"),
+    "回落时照实写「自动择优」，不冒充 ECMWF");
   const panelHtmlN = U.panelMarkup(Object.assign({}, data, { model: "" }), CFG, nowH);
-  ok(panelHtmlN.includes("数据来源 Open-Meteo") && !panelHtmlN.includes(" · 模型"), "旧缓存没有模型信息时不乱写");
+  ok(U.infoMarkup(Object.assign({}, data, { model: "" })).includes("数据来源 Open-Meteo"),
+    "旧缓存没有模型信息时「关于此插件」照常写数据来源");
   const pay = N.buildCachePayload({ hourly: { time: [] } }, "2026-12-06 12:00", "HTTPS直连",
     { model: "ecmwf_ifs025", url: urlPrimary, transport: "HTTPS直连" });
   ok(pay.meta.model === "ecmwf_ifs025" && pay.meta.url === urlPrimary, "缓存 meta 记下模型与完整网址");
@@ -187,38 +243,45 @@ const BUILTIN_SAMPLE = (function () {
   ok(oldCm.model === "" && oldCm.transport === "公共DNS直连", "旧缓存（无 meta）仍能读出通路，不报错");
   ok(U.infoMarkup().includes("ECMWF IFS") && U.infoMarkup().includes("留证"), "数据说明写明固定模型与留证方式");
 
-  console.log("[8] 历史记录与观测回填（R0）");
-  const HT = require("./lib/history.js");
-  const OB = require("./lib/obs.js");
-  const AR = require("./tools/accuracy_report.js");
-  const tmpHist = path.join(os.tmpdir(), "class_rain_selfcheck_history_" + Date.now() + ".json");
-  const hDays = C.buildDays(raw, CFG);
-  const hAdded = HT.recordDay(hDays, CFG, { model: "ecmwf_ifs025", source: "HTTPS直连", fetchedAt: fetchedAt }, tmpHist);
-  ok(hAdded > 0, "历史记录：取数后能写入未来小时预报", "added=" + hAdded);
-  ok(HT.stats(tmpHist).total === hAdded, "历史记录：条数与 stats 一致");
-  const firstRec = HT.load(tmpHist)[0];
-  const merged = HT.mergeObs([{ target_hour: firstRec.target_hour, mm: 0.2, source: "archive" }], tmpHist);
-  ok(merged === 1, "观测回填：命中一条并写入 actual_prcp");
-  const recAfter = HT.load(tmpHist).find(r => r.target_hour === firstRec.target_hour);
-  ok(recAfter.obs_valid && recAfter.actual_prcp === 0.2 && recAfter.actual_source === "archive",
-    "观测回填：actual_prcp / actual_source / obs_valid 正确");
-  ok(HT.mergeObs([{ target_hour: firstRec.target_hour, mm: 0.5 }], tmpHist) === 0, "观测回填：已有观测不覆盖");
-  const archParsed = OB.mergeArchivePayload({
-    hourly: { time: ["2026-12-07T00:00", "2026-12-07T01:00", "2026-12-07T02:00"], precipitation: [0.0, null, 9999] },
-  });
-  ok(archParsed.length === 1 && archParsed[0].mm === 0.0 && archParsed[0].target_hour === "2026-12-07T00:00",
-    "观测解析：跳过 null 与 9999 哨兵");
-  const accFix = [
-    { obs_valid: true, actual_prcp: 0.2, predicted_prob: 80, predicted_prcp: 0.6, watch_threshold: 40 },
-    { obs_valid: true, actual_prcp: 0.0, predicted_prob: 50, predicted_prcp: 0.0, watch_threshold: 40 },
-    { obs_valid: true, actual_prcp: 0.3, predicted_prob: 10, predicted_prcp: 0.0, watch_threshold: 40 },
-    { obs_valid: true, actual_prcp: 0.0, predicted_prob: 5, predicted_prcp: 0.0, watch_threshold: 40 },
-  ];
-  const acc = AR.compute(accFix).thresholds["0.1"];
-  ok(Math.abs(acc.POD - 0.5) < 1e-9 && Math.abs(acc.FAR - 0.5) < 1e-9, "评分：POD / FAR 与手算一致");
-  ok(Math.abs(acc.CSI - 1 / 3) < 1e-9, "评分：CSI 与手算一致");
-  ok(Math.abs(acc.Brier - 0.275625) < 1e-9, "评分：Brier 与手算一致");
-  try { fs.unlinkSync(tmpHist); } catch (e) { /* ignore */ }
+  /* [8] 原来是 R0「历史记录 + 观测回填」。2026-12-13 按公告栏开发者要求
+     （插件不得自己读写文件）整体下线，这一组改为验证「合规」本身：
+     改动若把 fs / dns / 子进程悄悄带回来，这里会立刻红。 */
+  console.log("[8] 合规（数据访问 / 网络 / 无子进程）");
+  const libSrc = name => fs.readFileSync(path.join(__dirname, "lib", name), "utf8");
+  const netSrc = libSrc("net.js"), alarmSrc = libSrc("alarm.js");
+  const allLibSrc = ["core.js", "wording.js", "net.js", "ui.js", "alarm.js"]
+    .map(libSrc).join("\n");
+  ok(!/require\(\s*["'](fs|os|path)["']\s*\)/.test(netSrc), "取数模块不再读写文件");
+  ok(!/require\(\s*["']dns["']\s*\)/.test(netSrc), "取数走系统 DNS，不自行解析");
+  ok(!/require\(\s*["'](fs|os|path|dns)["']\s*\)/.test(alarmSrc), "预警模块不读写文件、不自行解析 DNS");
+  const mods = Array.from(allLibSrc.matchAll(/require\(\s*["']([a-z]+)["']\s*\)/g)).map(m => m[1]);
+  ok(mods.every(m => m === "https"), "lib/ 只用 https 一个内置模块", "发现：" + (mods.join(",") || "无"));
+  /* 持久化只能走 SDK 的 anno.storage：这里用同签名的假存储验证整条读写链路 */
+  const fakeData = {};
+  const fakeStore = {
+    async get(k) { return fakeData[k]; },
+    async set(k, v) { fakeData[k] = JSON.parse(JSON.stringify(v)); },
+    async delete(k) { delete fakeData[k]; },
+  };
+  N.setStore(null);
+  N.clearCache();
+  ok(N.loadCache() === null && (await N.hydrateCache()) === false, "没有注入存储时读不到缓存（不落盘）");
+  N.setStore(fakeStore);
+  N.saveCache(raw, fetchedAt, "HTTPS直连", { model: "ecmwf_ifs025", url: "https://x", transport: "HTTPS直连" });
+  await N.persistCache();
+  ok(!!fakeData[N.CACHE_KEY], "取数成功后写进 anno.storage（键 " + N.CACHE_KEY + "）");
+  N.clearCache();
+  ok(N.loadCache() === null, "清内存后本地为空");
+  ok((await N.hydrateCache()) === true, "重启后能从 anno.storage 读回上次快照");
+  const mc2 = N.loadCache();
+  ok(!!mc2 && N.cacheMeta(mc2).model === "ecmwf_ifs025", "读回的缓存里留证字段完整");
+  ok(!allLibSrc.includes("公共DNS直连"), "取数只有 HTTPS 一条通路，没有绕过系统网络设置的直连");
+  ok(!/require\(\s*["'](child_process|net|tls)["']\s*\)/.test(allLibSrc), "没有子进程 / 裸 socket / 自造 TLS");
+  /* 目标语言要求：lib/ 里每个模块都必须有 TypeScript 源，不能只留 JS */
+  const libDir = path.join(__dirname, "lib");
+  const jsOnly = fs.readdirSync(libDir).filter(f => f.endsWith(".js"))
+    .filter(f => !fs.existsSync(path.join(libDir, f.replace(/\.js$/, ".ts"))));
+  ok(jsOnly.length === 0, "lib/ 没有只写 JS 的模块（都有同名 .ts 源）", jsOnly.join(","));
 
   console.log("[9] 多模式融合（R5）");
   const mm = N.aggregateMultiModel({
@@ -265,6 +328,16 @@ const BUILTIN_SAMPLE = (function () {
   ok(CFG.longitude > 109 && CFG.longitude < 112, "经度在海口范围内");
   ok(CFG.forecast_model === "ecmwf_ifs025", "配置里固定主模型 ecmwf_ifs025");
   ok(CFG.forecast_model_fallback === "best_match", "配置里写明兜底模型 best_match");
+  /* plugin.config.json 是**通过模块导入生效**的（不是 fs 读取）。写错键或写错类型
+     会被 defaultConfig() 静默忽略，所以这里逐条查一遍，防止"改了 JSON 却没生效"。 */
+  const snap = JSON.parse(fs.readFileSync(path.join(__dirname, "plugin.config.json"), "utf8"));
+  const unknownKeys = Object.keys(snap).filter(k => !(k in CODED_CONFIG.DEFAULTS));
+  ok(unknownKeys.length === 0, "plugin.config.json 里没有写错的键", "多余键：" + unknownKeys.join(","));
+  const badType = Object.keys(snap).filter(k => (k in CODED_CONFIG.DEFAULTS)
+    && typeof snap[k] !== typeof CODED_CONFIG.DEFAULTS[k]);
+  ok(badType.length === 0, "plugin.config.json 的值类型与代码默认值一致", "类型不符：" + badType.join(","));
+  ok(JSON.stringify(CFG.forecast_models) === JSON.stringify(snap.forecast_models),
+    "配置文件里的模型列表确实生效了");
 
   console.log("");
   console.log(fails === 0 ? ("全部通过：" + checks + " 项") : ("失败 " + fails + " / " + checks + " 项"));

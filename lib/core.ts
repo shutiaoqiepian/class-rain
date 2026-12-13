@@ -1,4 +1,5 @@
 "use strict";
+import type { Slot, Segment, Day, Banner, BannerNoData, NextAlert, RawForecast, PluginConfig } from "./types";
 /**
  * core.js —— 降水分析内核
  *
@@ -45,10 +46,10 @@ const WMO = {
 };
 
 /* ------------------------------------------------------------------ 数值 */
-function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function clamp(v: number, lo: number, hi: number): number { return Math.max(lo, Math.min(hi, v)); }
 
 /** Python 的 round()（银行家舍入），保证与主程序结果逐位一致 */
-function pyRound(x) {
+function pyRound(x: number): number {
   if (!isFinite(x)) return x;
   const f = Math.floor(x);
   const d = x - f;
@@ -56,15 +57,15 @@ function pyRound(x) {
   if (d < 0.5) return f;
   return (f % 2 === 0) ? f : f + 1;
 }
-function round1(x) { return pyRound(x * 10) / 10; }
+function round1(x: number): number { return pyRound(x * 10) / 10; }
 
 /** 只有真正的数字才算数（布尔、字符串一律不算） */
-function asNum(v) {
+function asNum(v: unknown): number | null {
   return (typeof v === "number" && isFinite(v)) ? v : null;
 }
 
 /** 接口数值合法性：非数字 / 9999 哨兵 / NaN / 超出区间 → null */
-function num(v, lo, hi) {
+function num(v: unknown, lo: number, hi: number): number {
   let x;
   if (typeof v === "number") x = v;
   else if (typeof v === "string" && v.trim() !== "") x = Number(v);
@@ -77,10 +78,10 @@ function num(v, lo, hi) {
 }
 
 /** 气温合法性：海口实测/预报在 -15~55℃ 之间 */
-function tempC(v) { return num(v, -15.0, 55.0); }
+function tempC(v: unknown): number | null { return num(v, -15.0, 55.0); }
 
 /** 体感气温（BOM 表观温度 AT = Ta + 0.33e − 0.70ws − 4.00） */
-function apparentTemp(t, rh, ws) {
+function apparentTemp(t: number | null, rh: number | null, ws: number | null): number | null {
   if (t === null || t === undefined || rh === null || rh === undefined) return null;
   const e = (rh / 100.0) * 6.105 * Math.exp(17.27 * t / (237.7 + t));
   const w = (ws === null || ws === undefined) ? 0.0 : ws;
@@ -90,7 +91,7 @@ function apparentTemp(t, rh, ws) {
 
 /* ------------------------------------------------------------------ 分级 */
 /** 小时雨强分级（毛毛雨单列） */
-function rateLevel(mmh) {
+function rateLevel(mmh: number | null): string {
   if (mmh === null || mmh === undefined || mmh < 0.1) return "无明显降水";
   if (mmh < 0.5) return "毛毛雨";
   if (mmh < 2.5) return "小雨";
@@ -100,7 +101,7 @@ function rateLevel(mmh) {
 }
 
 /** 24 小时累计降水量等级 */
-function totalLevel(mm) {
+function totalLevel(mm: number | null): string {
   if (mm === null || mm === undefined || mm < 0.1) return "无降水";
   if (mm < 1) return "毛毛雨";
   if (mm < 10) return "小雨";
@@ -111,7 +112,7 @@ function totalLevel(mm) {
 }
 
 /** 大气不稳定度 0~10：只看 CAPE 与湿度 */
-function convIndex(cape, rh) {
+function convIndex(cape: number | null, rh: number | null): number {
   let idx = 0;
   const c = asNum(cape);
   if (c !== null) {
@@ -124,7 +125,7 @@ function convIndex(cape, rh) {
 }
 
 /** 逐小时对流等级 0~3 */
-function convLevel(code, cape, prcp, rh) {
+function convLevel(code: number | null, cape: number | null, prcp: number | null, rh: number | null): number {
   const c = asNum(code);
   const mmh = asNum(prcp) === null ? 0.0 : asNum(prcp);
   const raining = mmh >= MM_RAIN || (c !== null && c >= 51);
@@ -141,7 +142,7 @@ function convLevel(code, cape, prcp, rh) {
 }
 
 /** 时段内「至少被淋到一次」的概率（%） */
-function segAnyProb(probs, conv) {
+function segAnyProb(probs: number[], conv: boolean): number {
   const ps = [];
   for (const p of probs) {
     if (typeof p === "number" && isFinite(p)) ps.push(clamp(p, 0, 100) / 100);
@@ -158,7 +159,7 @@ function segAnyProb(probs, conv) {
 }
 
 /** 这场雨里最猛的一段（最多 3 小时） */
-function burstCore(items) {
+function burstCore(items: Slot[]): [number, number, number] | null {
   if (!items || !items.length) return null;
   const rates = items.map(it => { const v = asNum(it.prcp); return v === null ? 0.0 : v; });
   const mx = Math.max.apply(null, rates);
@@ -172,7 +173,7 @@ function burstCore(items) {
 }
 
 /** 这一小时算不算「会在外面飘几滴」的毛毛雨 */
-function isDrizzle(s) {
+function isDrizzle(s: Slot | null): boolean {
   if (!s) return false;
   if ((s.prob || 0) <= 0) return false;
   const code = s.code;
@@ -183,7 +184,7 @@ function isDrizzle(s) {
 }
 
 /** 概率与雨量口径统一 */
-function reconcileProb(prob, prcp, code, cape, rh) {
+function reconcileProb(prob: number, prcp: number, code: number | null, cape: number | null, rh: number | null): number {
   if (prob === null || prob === undefined) return null;
   const p = Number(prob);
   const mm = (typeof prcp === "number" && isFinite(prcp)) ? prcp : 0.0;
@@ -208,26 +209,26 @@ function reconcileProb(prob, prcp, code, cape, rh) {
 }
 
 /* ------------------------------------------------------------------ 文案（数值部分） */
-function fmtMm(mm) {
+function fmtMm(mm: number): string {
   if (mm === null || mm === undefined) return "—";
   if (mm < 0.05) return "不到 0.1 毫米";
   if (mm >= 100) return pyRound(mm).toFixed(0) + " 毫米";
   return mm.toFixed(1) + " 毫米";
 }
 
-function totalText(mm) {
+function totalText(mm: number): string {
   if (mm === null || mm === undefined) return "雨量 —";
   if (mm < MM_TRACE) return "不下雨";
   return "预计共下 " + fmtMm(mm);
 }
 
-function mmPhrase(mm) {
+function mmPhrase(mm: number): string {
   if (typeof mm !== "number" || !isFinite(mm)) return "雨量 —";
   if (mm < MM_TRACE) return "雨量测不出来";
   return "雨量 " + fmtMm(mm) + "（" + rateLevel(mm) + "）";
 }
 
-function levelFeel(level) {
+function levelFeel(level: number): string {
   const feels = {
     "毛毛雨": "零星小雨（地皮刚湿）",
     "小雨": "小雨（淋一会儿衣服会湿）",
@@ -241,17 +242,17 @@ function levelFeel(level) {
   return Object.prototype.hasOwnProperty.call(feels, level) ? feels[level] : level;
 }
 
-function wmoText(code) {
+function wmoText(code: number | null): string {
   if (code === null || code === undefined) return "—";
   return Object.prototype.hasOwnProperty.call(WMO, code) ? WMO[code] : "—";
 }
 
-function segTimeText(seg) {
+function segTimeText(seg: { start: number; end: number }): string {
   const end = seg.end >= 24 ? "24:00" : String(seg.end).padStart(2, "0") + ":00";
   return String(seg.start).padStart(2, "0") + ":00–" + end;
 }
 
-function segSpanText(seg) {
+function segSpanText(seg: Segment): string {
   if (seg.hours >= 12) return "全天大部分时段";
   return segTimeText(seg);
 }
@@ -263,7 +264,7 @@ const BLUE = "#2465d6";
 const GREEN = "#117a52";
 const YELLOW = "#946000";
 
-function rainSizePhrase(seg) {
+function rainSizePhrase(seg: Segment): string {
   if (!seg) return "暂时没有预报数据";
   const rate = seg.max_rate || 0;
   const total = seg.total || 0;
@@ -280,7 +281,7 @@ function rainSizePhrase(seg) {
   return Object.prototype.hasOwnProperty.call(map, lv) ? map[lv] : "大概有雨";
 }
 
-function rainColor(mmh) {
+function rainColor(mmh: number): string {
   if (mmh === null || mmh === undefined || mmh < 0.1) return "#8fa9c4";
   if (mmh < 0.5) return "#7fb2d9";
   if (mmh < 2.5) return "#3f8fc4";
@@ -289,20 +290,20 @@ function rainColor(mmh) {
   return RED;
 }
 
-function rainTone(seg) {
+function rainTone(seg: Segment): [string, string] {
   if (seg.short_heavy || (seg.max_rate || 0) >= 8.0) return ["#fff0f0", RED];
   if ((seg.max_rate || 0) >= 2.5) return ["#fff5e9", ORANGE];
   return ["#eef5fd", BLUE];
 }
 
-function probColor(p) {
+function probColor(p: number): string {
   if (p === null || p === undefined) return "#5f748d";
   if (p >= 65) return RED;
   if (p >= 40) return ORANGE;
   return "#5f748d";
 }
 
-function wetSpan(items) {
+function wetSpan(items: Slot[]): [number, number, number] | null {
   const wet = [];
   for (const it of items) {
     const mm = it.prcp || 0;
@@ -325,14 +326,14 @@ function wetSpan(items) {
   return [best[0][0], best[best.length - 1][0] + 1, round1(sum)];
 }
 
-function segFocus(seg) {
+function segFocus(seg: Segment): [number, number] {
   const b = seg.burst;
   if (b && (b[0] > seg.start || b[1] < seg.end)) return [b[0], b[1]];
   if (seg.wet_narrow) return [seg.wet_start, seg.wet_end];
   return [seg.start, seg.end];
 }
 
-function chartAxisMax(slots) {
+function chartAxisMax(slots: (Slot | null)[]): number {
   const vals = [];
   for (let i = 0; i < 24; i++) {
     const s = (slots && i < slots.length) ? slots[i] : null;
@@ -345,14 +346,14 @@ function chartAxisMax(slots) {
   return 200.0;
 }
 
-function axisLabel(v) {
+function axisLabel(v: number): string {
   // Python "%g" 的等价：去掉多余的 0
   if (Number.isInteger(v)) return String(v);
   return String(Number(v.toPrecision(6)));
 }
 
 /* ------------------------------------------------------------------ 分段 */
-function makeSegment(items, alertThreshold, schoolHours, thunderCape, shortHeavyMmh) {
+function makeSegment(items: Slot[], alertThreshold: number, schoolHours: number[][], thunderCape: number, shortHeavyMmh: number): Segment {
   const probs = items.map(i => i.prob || 0);
   const prcps = items.map(i => i.prcp || 0);
   const allCodes = items.filter(i => i.code !== null && i.code !== undefined).map(i => i.code);
@@ -421,7 +422,7 @@ function makeSegment(items, alertThreshold, schoolHours, thunderCape, shortHeavy
   };
 }
 
-function mostCommon(arr) {
+function mostCommon(arr: number[]): number | null {
   const cnt = new Map();
   for (const v of arr) cnt.set(v, (cnt.get(v) || 0) + 1);
   let best = null, bestN = -1;
@@ -429,7 +430,7 @@ function mostCommon(arr) {
   return best;
 }
 
-function buildSegments(slots, cfg) {
+function buildSegments(slots: (Slot | null)[], cfg: PluginConfig): Segment[] {
   const watch = cfg.watch_threshold;
   const schoolHours = cfg._school_hours || DEFAULT_SCHOOL_HOURS;
   const thunderCape = Math.trunc(cfg.thunder_cape || 800);
@@ -469,18 +470,18 @@ module.exports = {
 
 /* ------------------------------------------------------------------ 时间 */
 /** 北京时间（用 UTC 分量读取）：offset 默认 +8 小时 */
-function bjNow(raw) {
+function bjNow(raw?: RawForecast | null): Date {
   const off = (raw && typeof raw.utc_offset_seconds === "number") ? raw.utc_offset_seconds : 28800;
   return new Date(Date.now() + off * 1000);
 }
-function bjHour(raw) { return bjNow(raw).getUTCHours(); }
-function bjDateKey(raw) {
+function bjHour(raw?: RawForecast | null): number { return bjNow(raw).getUTCHours(); }
+function bjDateKey(raw?: RawForecast | null): string {
   const d = bjNow(raw);
   return d.getUTCFullYear() + "-" +
     String(d.getUTCMonth() + 1).padStart(2, "0") + "-" +
     String(d.getUTCDate()).padStart(2, "0");
 }
-function addDaysKey(key, n) {
+function addDaysKey(key: string, n: number): string {
   const [y, m, d] = key.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + n));
   return dt.getUTCFullYear() + "-" +
@@ -488,7 +489,7 @@ function addDaysKey(key, n) {
     String(dt.getUTCDate()).padStart(2, "0");
 }
 /** "2026-12-03T17:00" → { key:"2026-12-03", hour:17 } */
-function parseLocalHour(s) {
+function parseLocalHour(s: unknown): { key: string; hour: number } | null {
   if (typeof s !== "string" || s.length < 13) return null;
   const key = s.slice(0, 10);
   const hh = Number(s.slice(11, 13));
@@ -497,7 +498,7 @@ function parseLocalHour(s) {
 }
 
 /** 从 config 解析在校时段，格式异常一律回退默认 */
-function schoolHoursOf(cfg) {
+function schoolHoursOf(cfg: PluginConfig): number[][] {
   const v = cfg && cfg.school_hours;
   if (!Array.isArray(v) || !v.length) return DEFAULT_SCHOOL_HOURS;
   const out = [];
@@ -514,7 +515,7 @@ function schoolHoursOf(cfg) {
  * 把逐小时数据切成「今日 / 次日」两张报表。
  * raw 必须是 Open-Meteo 的原始 hourly/daily 结构。
  */
-function buildDays(raw, cfg, nowHour) {
+function buildDays(raw: RawForecast, cfg: PluginConfig, nowHour?: number): Day[] {
   const h = (raw && raw.hourly) || {};
   const times = h.time || [];
   const cols = {
@@ -625,7 +626,7 @@ function buildDays(raw, cfg, nowHour) {
 }
 
 /** 两天都没有有效小时 → 返回「没数据」横幅；否则 null */
-function bannerNoData(days, fetchedAt) {
+function bannerNoData(days: Day[], fetchedAt?: string): BannerNoData | null {
   if (!days || !days.length) return null;
   if (days.some(d => d.valid)) return null;
   const sub = "上次成功数据：" + (fetchedAt || "未知时间") + "。请检查网络连接，稍后自动重试";
@@ -637,7 +638,7 @@ function bannerNoData(days, fetchedAt) {
  * 注意：seg.start/end 是「当天第几小时」，必须加上 day*24 才能和 nowHour 比较，
  * 否则明天下午的雨会被判成「已经过去」（原来的 bug）。
  */
-function nextAlert(days, nowHour, alertThreshold) {
+function nextAlert(days: Day[], nowHour: number, alertThreshold: number): NextAlert | null {
   for (let k = 0; k < days.length; k++) {
     const day = days[k];
     const offset = k * 24;
@@ -654,7 +655,7 @@ function nextAlert(days, nowHour, alertThreshold) {
 }
 
 /** 今天「还没过完的小时」里的最高下雨概率 */
-function restMaxProb(day, nowHour) {
+function restMaxProb(day: Day, nowHour: number): number {
   if (!day || !day.valid) return null;
   const ps = [];
   const h0 = Math.floor(nowHour);
