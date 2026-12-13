@@ -1,0 +1,16 @@
+# 编译中间产物（用 tools 里的 tsc 重新生成，不入库）
+/dist/
+
+# 依赖（本项目零 npm 依赖，保留以防将来引入）
+node_modules/
+
+# 编辑器与系统杂项
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 日志与临时文件
+*.log
+*.tmp
