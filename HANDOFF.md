@@ -1,3 +1,48 @@
+> **这份文件的正文是公告栏开发者 2026-12-13 交接时写的整改要求原文，按约定一字不动地保留。**
+> 下面「现状对照」与「当前状态」两节是技术负责人补记，**不属于开发者原文**；
+> 正文从「# Handoff：交接信息」开始，未做任何增删改写。
+> 完整证据见 [`docs/06-已知问题与待办.md`](docs/06-已知问题与待办.md)「第五轮」、
+> [`docs/ACCEPTANCE-INDEX.md`](docs/ACCEPTANCE-INDEX.md)、[`AGENTS.md`](AGENTS.md) 第三部分。
+
+## 现状对照（2026-12-13 第五轮收口后复核）
+
+| 原文要求 | 当前状态 | 证据 |
+|---|---|---|
+| 注释降低理解成本，不写 AI 论文 | ✅ 已清理 | `lib/ui.ts` 1044 行，注释只解释「为什么」与边界条件 |
+| 移除 `alarm.js` 的 DNS 解析 | ✅ 保持 | `lib/alarm.ts` 全文 0 处 `dns`；运行时只 `require("https")` |
+| 移除所有 `// @ts-nocheck` | ✅ 保持 | 源码与编译产物 0 处 `@ts-nocheck` / `@ts-ignore` / `as unknown as`（仅文档里作为反例提及）；`tsc` 退出码 0 |
+| `requestText` 收回 `fetchText` | ✅ 保持 | `lib/alarm.ts` 0 处 `requestText` |
+| `alarm.js` logger 改合规方式 | ✅ 保持 | 运行时 0 处 `require("console")`；日志走 `annoRef.logger` |
+| 禁止直接使用 `fs` 等文件系统接口 | ✅ 已整改 | 运行时（`main.js` + `lib/*.js`）零原生 IO，16 个禁用模块含 `node:` 前缀写法全扫；持久化只走 `anno.storage` |
+| 禁止绕过（原生模块 / 第三方依赖 / 间接封装） | ✅ | 零 npm 依赖；另禁动态 `require`、`process` / `__dirname` / `eval` |
+| 全 TS，不要为方便用 JS | ✅ 已整改 | `lib/` 8 个模块 + `globals.d.ts` 全为 `.ts`，`lib/*.js` 均为编译产物 |
+| 下一步：删除内联 svg | ✅ 已执行 | 运行时 0 处 `<svg>`；图标改为 `<i class="bi bi-xxx">`，由公告页自带 bootstrap-icons 字体渲染（已取证公告页 CSS 含该 `@font-face`，字体 cmap 覆盖本插件全部 11 个码位） |
+| 「数据来源与图表说明」收进「关于此插件」 | ✅ 已完成 | 该节现为 info 弹层第五节（`lib/ui.ts`），页脚折叠区已删 |
+| UI 可维护性：注释质量 / 多行 HTML 用模板字符串 / 不改视觉 | ✅ 已完成 | 多行 HTML 已全部改为模板字符串（约 69 个），**HTML 拼接 0 处**；`barCss()` 窄屏媒体查询里剩 3 行 CSS 字符串拼接（不是 HTML）。改前/改后结构 token 逐一相同、逐像素 0 差异 |
+| 人工修改保护（不得撤销 / 不得重新引入已删代码） | ✅ | 上述人工改动一处未撤销；`core` / `wording` 的 git blob 哈希与 HEAD 逐一相同 |
+
+## 当前状态
+
+插件版本 **2.2.0**，本次交付提交 **`dbe7503`**（分支 `main`）。
+
+| 门禁 | 结果 |
+|---|---|
+| `tsc -p tsconfig.json` | 退出码 **0** |
+| `node selfcheck.js` | **83 / 83** |
+| `node tools/selfcheck-regressions.js` | **22 / 22** |
+| 排版审计 `tools/audit-panel.js` | **FAIL 0** |
+| 算法对拍（对 `rain_forecast.py`） | **546 项，归一化后 0 差异** |
+| `MANIFEST.md` 的 24 项 md5 | 与实际文件逐一复核，**0 项不一致** |
+| 预览产物 HTML 的插件样式 | 与运行时实算 `barCss()+panelCss()` **逐字一致**（仅末尾多一个换行） |
+
+**仍未闭合 3 条，全部需要宿主或真机配合，插件侧无遗留：**
+
+1. 真机验证（触摸、2–3 米可读性、面板排版）——需由开发者并进 `app.asar` 内置版后在一体机上复测。
+2. 服务端 API + 访问 Key 接入——规范未定；按要求**不得自行假设协议**，一行占位都没写。
+3. 开发机用套件自带 tsc 复编复核——本机无法代跑，请开发机执行 `TSC_BIN=… bash tools/verify_bundle.sh`。
+
+---
+
 # Handoff：交接信息
 - 日期: 2026-12-13
 - 接手人: yt437700

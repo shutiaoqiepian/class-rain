@@ -2,6 +2,18 @@
 
 版本：2.2.0（2026-12-13，第五轮整改后重新编译）
 
+## 2026-12-13 · 第五轮补记（模板字符串收尾）
+
+- **HTML 拼接清零**：`stripMarkup()`（另一日摘要条）与 `errorPanelMarkup()`（取数失败面板）
+  原用 `+` 拼 HTML，共 22 行；改为 ES6 模板字符串。`lib/ui.ts` 现无任何 HTML 字符串拼接
+  （剩 3 行是 `barCss()` 窄屏媒体查询里的 **CSS** 拼接，不在此条要求范围内）。
+- **视觉零回归是实测的**，不是推论：
+  - 固定数据集渲染改前/改后两份面板，HTML 结构 token 逐一比对 —— 面板 414 / 失败页 38 / 浮动按钮 22，**全部相同**；
+  - 归一化页脚时间戳（渲染时刻，非改动内容）后，无头 Edge 2 倍图逐像素比对 —— **两张图 diff 像素 0**；
+  - 错开数据的对照：同一份原始数据分别用改前、改后代码渲染并跑排版审计，两次结果逐项相同。
+- 教训：模板字符串里的 HTML 注释会被原样注入公告页，已改回 JS 注释。
+- 验证：`tsc` 0 · selfcheck **83/83** · 回归 **22/22** · 排版审计 **FAIL 0**（今日 PASS 18/WARN 2，次日 PASS 20/WARN 0）。
+
 ## 2026-12-13 · 第五轮（图标落地 + 门禁加固 + 逐项复验）
 
 - **图标改为 `<i class="bi bi-xxx">`**：先取证再动手——公告页 CSS 实含
@@ -80,7 +92,7 @@
 - 数据说明刷新频率文案；刷新去重；空预警不覆盖旧预警；panelScale 死代码清理
 - 版本身份日志改 warn；两模型融合（ECMWF IFS + NOAA GFS）
 
-md5（2026-12-13 第五轮编译后；MANIFEST.md 自身与 docs/ 不列；本机为 Windows，换行以 CRLF 落盘）：
+md5（2026-12-13 第五轮补记后重新编译；MANIFEST.md 自身与 docs/ 不列；本机为 Windows，换行以 CRLF 落盘）：
 
 ```
 # 入口与配置
@@ -97,7 +109,7 @@ f45cf98c1f93501a70915e56ca8b14a0  lib/config.ts
 d1ef4430da5cf64a42d06bc1e5db3946  lib/net.ts
 43f04f2c77ed731a4eb550980d263bfe  lib/svgs.ts
 c37b9b820cdf172814c07df8dad6a2d6  lib/types.ts
-6909c66e4c14f5d40a258cbd98a63f32  lib/ui.ts
+d177ae5f141d629a1774c298a87b3ce9  lib/ui.ts
 d2a04846436f5289e5a9689512fd94ad  lib/wording.ts
 
 # 编译产物（运行时加载这份；不要直接改）
@@ -107,7 +119,7 @@ af2fb8b6fb953c4a53b2b9e98b8ddb5f  lib/core.js
 4330b2dd5fcd3f89b7c30060950f93af  lib/net.js
 9bf56e4bac8b2ecf373ffdb01e09d0ab  lib/svgs.js
 8963201168a2449f79025884824955f2  lib/types.js
-e52026b74f0965eb38314d6af393afca  lib/ui.js
+7c17a2707b530409318a6a5b871f1394  lib/ui.js
 7325c28b13ffb9d78f9b833949ffe82e  lib/wording.js
 
 # 自检

@@ -271,14 +271,14 @@ function stripMarkup(day: Day, cfg: PluginConfig, nowH: number, viewDay: number)
   const label = day.label === "今日" ? "今天" : "明天";
   /* 第二行「预计 X 毫米 · HH:HH · 概率 Y%」三项全部与卡片内重复，
      整行删掉，结论一句话独占一行（实测从 2 行变 1 行，反而更好读）。 */
-  return '<div class="crp-strip">' +
-    '<div class="sl"><b>' + label + "</b><span>" + esc(dateLabel(day.date_key)) + "</span></div>" +
-    '<div class="sm">' + miniChart(day, nowH) + "</div>" +
-    '<div class="st"><b>' + esc(head.head) + "</b></div>" +
-    /* 按钮要能看出「点了会看到什么」；id 不能改，main.js 靠它绑定 */
-    '<button class="sb" id="crp-swap" data-day="' + (1 - viewDay) + '">' +
-    (viewDay === 0 ? "看明天" : "看今天") + "</button>" +
-    "</div>";
+  /* 按钮要能看出「点了会看到什么」；id 不能改，main.ts 靠它绑定。
+     模板里的换行与缩进不会撑出空白：.crp-strip 是 flex 容器，纯空白文本节点不生成 flex 项。 */
+  return `<div class="crp-strip">
+    <div class="sl"><b>${label}</b><span>${esc(dateLabel(day.date_key))}</span></div>
+    <div class="sm">${miniChart(day, nowH)}</div>
+    <div class="st"><b>${esc(head.head)}</b></div>
+    <button class="sb" id="crp-swap" data-day="${1 - viewDay}">${viewDay === 0 ? "看明天" : "看今天"}</button>
+  </div>`;
 }
 
 /* ------------------------------------------------------------------ 面板 */
@@ -978,20 +978,23 @@ const INFO_SECTIONS: [string, string[]][] = [
 
 /** ROBUST-002：没有数据时点摘要条，打开这个最小错误面板（只有原因 + 一个重试按钮） */
 function errorPanelMarkup(reason?: string): string {
-  return '<div class="crp-head">' +
-    '<div class="crp-titlebox"><div class="crp-title">班级降水预报</div>' +
-    '<div class="crp-sub">暂时取不到数据</div></div>' +
-    '<div class="crp-hspace"></div>' +
-    '<div class="crp-state"><i style="background:' + COL.orange + '"></i><span>失败</span></div>' +
-    '<button class="crp-x" id="crp-reload" title="重新加载">⟳</button>' +
-    "</div>" +
-    '<div class="crp-body">' +
-    '<div class="crp-errbox">' +
-    '<div class="et">取数失败</div>' +
-    '<div class="ed">' + esc(reason || "没有取到数据，也没有可用缓存") + "</div>" +
-    '<button class="crp-retry" id="crp-retry">重新加载</button>' +
-    '<button class="crp-close" id="crp-close">关闭</button>' +
-    "</div></div>";
+  /* 两个按钮之间不能留空白：它们是 inline-block，中间多一个空格字符就多一格宽，
+     会盖掉 .crp-close 的 margin-left。两个按钮的间距只由那条 margin 决定。
+     注意模板里不要写 HTML 注释——那会被原样注入公告页。 */
+  return `<div class="crp-head">
+    <div class="crp-titlebox"><div class="crp-title">班级降水预报</div>
+      <div class="crp-sub">暂时取不到数据</div></div>
+    <div class="crp-hspace"></div>
+    <div class="crp-state"><i style="background:${COL.orange}"></i><span>失败</span></div>
+    <button class="crp-x" id="crp-reload" title="重新加载">⟳</button>
+  </div>
+  <div class="crp-body">
+    <div class="crp-errbox">
+      <div class="et">取数失败</div>
+      <div class="ed">${esc(reason || "没有取到数据，也没有可用缓存")}</div>
+      <button class="crp-retry" id="crp-retry">重新加载</button><button class="crp-close" id="crp-close">关闭</button>
+    </div>
+  </div>`;
 }
 
 /** 第五节：本次数据的来源与图表说明（原来是页脚里的折叠条，按开发者要求搬到这里） */
