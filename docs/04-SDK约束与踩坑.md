@@ -153,7 +153,56 @@ anno.mainwindow.webview.readyState.mountAllowed === true   // 唯一许可
 
 ---
 
-## 四、写代码前的自检清单
+### 坑 15 · 凭「自己没用过」判断 SDK 没有某个能力
+
+**现象**：给开发者提交报告说「SDK 缺少数据持久化接口」，对方回：`anno.storage` 一直是有的。
+
+**原因**：只统计了本插件 `require` / 调用过的 API（`logger`、`events`、`mainwindow.webview`），
+没去读 `sdk/index.d.ts` 与 `sdk/docs/SDK-API-参考.md`，把「我没用过」当成了「不存在」。
+
+**解法**：下结论前先翻三处——类型声明 `index.d.ts`、API 参考文档、`examples/` 里的官方示例。
+本项目的 `anno.storage` 就是从 `examples/weather-plugin/main.ts` 的 `last-weather` 用法确认的。
+
+**教训**：报告「接口缺失」是把责任推给宿主，必须拿证据；否则被一句话推翻，后面所有断言都会被怀疑。
+
+---
+
+## 四、anno.storage（插件私有持久化）· 2026-12-13 补
+
+> 这一节是「踩坑 15」的产物：我们曾经只因为自己代码里没用过某个 API，就向开发者报告
+> 「SDK 缺少数据持久化接口」——结论是错的。以后判断某能力是否存在，**先读**
+> `sdk/index.d.ts`、`sdk/docs/SDK-API-参考.md`、`sdk/examples/`，再看代码里有没有用过。
+
+### 4.1 签名（来自 `sdk/index.d.ts` 的 `AnnoStorageAPI`）
+
+| 方法 | 签名 | 说明 |
+|---|---|---|
+| `get` | `get<T = unknown>(key: string): Promise<T \| undefined>` | 不存在时 `undefined`；`T` 只是标注，不做运行时校验 |
+| `set` | `set<T = unknown>(key: string, value: T): Promise<void>` | 写盘完成后 resolve |
+| `delete` | `delete(key: string): Promise<void>` | 删键 |
+| `clear` | `clear(): Promise<void>` | 清空**本插件**全部数据 |
+| `keys` | `keys(): Promise<string[]>` | 本插件已写入的键 |
+
+### 4.2 约束（照抄文档 §8，踩之前先看）
+
+- 位置 `<userData>/plugin-data/<pluginId>.json`，按插件 ID 隔离，跨插件不可见。
+- 值按 JSON 语义：顶层 `undefined`、函数、`BigInt`、循环引用 → `set` **reject**；
+  `NaN`/`Infinity` 落盘成 `null`；对象里的 `undefined` 属性会被丢掉；`Date` 存成 ISO 串。
+- key 必须非空字符串，否则 `set` reject。
+- 写盘串行化 + 临时文件 `rename` 原子替换；**以 `set` resolve 为准**，退出前的 flush 不保证完成。
+- 全异步：插件必须 `await`，否则拿不到顺序保证。
+
+### 4.3 本插件怎么用
+
+- 只存一份快照：键 `forecast-snapshot`，内容是 `CacheEntry`（原始预报 + `fetched_at` + 留证 `meta` + `cache_version`）。
+- `initialize` 里 `N.setStore(anno.storage, safeLog)` → `await N.hydrateCache()`（读回上次快照，失败按无缓存处理）。
+- 取数成功后 `saveCache()` 更新内存并 `void persistCache()`（异步落盘，失败只 `warn`，不影响播报）。
+- 不做历史样本 / 准确率统计——按开发者规划由我们自己的服务端负责，服务端 API 规范未定前不实现。
+- 自检里用**假存储**替身（同签名的 `get/set/delete`）验证整条读写链路，不需要真实宿主。
+
+---
+
+## 五、写代码前的自检清单
 
 - [ ] 新增的事件监听，取消函数存下来了吗？
 - [ ] 新增的元素，`unmount()` / `destroy()` 里会删掉吗？
@@ -161,4 +210,6 @@ anno.mainwindow.webview.readyState.mountAllowed === true   // 唯一许可
 - [ ] 有没有在页面里放 `onclick` 或 `<script>`？
 - [ ] 新增样式用的是 `em` 还是 `px`？放对函数了吗？
 - [ ] 改了 `core.js` / `wording.js` 的话，与主程序对拍了吗（0 差异）？
-- [ ] `node selfcheck.js` 还是 **72 项**全过吗（2026-12-10 起 72/72；历史失败项见 `06` P0-3）？
+- [ ] 改的是 `.ts` 吗？改完编译了没有（`docs/05`），`lib/*.js` 拷回来了没有？
+- [ ] 有没有偷偷用 `fs` / `os` / `path` / `dns` / 子进程？自检 `[8] 合规` 组会拦。
+- [ ] `node selfcheck.js` 还是 **75 项**全过吗（2026-12-13 起 75/75；历史失败项见 `06` P0-3）？
