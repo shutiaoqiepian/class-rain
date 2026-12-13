@@ -1,7 +1,7 @@
 "use strict";
 import type { Slot, Segment, Day, Banner, BannerNoData, NextAlert, RawForecast, PluginConfig } from "./types";
 /**
- * core.js —— 降水分析内核
+ * core.ts —— 降水分析内核
  *
  * 这是 rain_forecast.py 里「取数之后、画界面之前」那一段的**逐条移植**：
  * 数值合法性 → 逐时概率校准 → 分段 → 雨量分级 → 对流分级 → 时段汇总。
@@ -228,7 +228,9 @@ function mmPhrase(mm: number): string {
   return "雨量 " + fmtMm(mm) + "（" + rateLevel(mm) + "）";
 }
 
-function levelFeel(level: number): string {
+/* level 是 rateLevel/totalLevel 产出的**中文分级名**（「小雨」「中雨」…），不是数值。
+   2026-12-13 修正：原标注写成 number，与实现和 types.ts 的 CoreApi 都不一致。 */
+function levelFeel(level: string): string {
   const feels = {
     "毛毛雨": "零星小雨（地皮刚湿）",
     "小雨": "小雨（淋一会儿衣服会湿）",
@@ -675,4 +677,3 @@ module.exports.bjNow = bjNow;
 module.exports.bjHour = bjHour;
 module.exports.bjDateKey = bjDateKey;
 module.exports.parseLocalHour = parseLocalHour;
-

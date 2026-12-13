@@ -4,10 +4,11 @@ import fileConfig = require("../plugin.config.json");
 /**
  * config.ts —— 插件配置
  *
- * 这里的值是**唯一生效**的一份：插件不允许自己读写文件（见
- * docs/08-SDK接口缺失报告-2026-12-13.md），所以配置写在代码里。
- * 包内的 plugin.config.json 只是给人看的快照，selfcheck 会核对两者是否一致，
- * 防止有人改了 JSON 以为生效。
+ * 生效顺序：DEFAULTS（本文件）打底，plugin.config.json 通过**模块导入**覆盖
+ * （resolveJsonModule + `import =`，不是 fs 读取；插件不允许自己读写文件，
+ * 见 docs/08-SDK接口缺失报告-2026-12-13.md）。
+ * JSON 里键名不存在、或类型与 DEFAULTS 不一致的值会被忽略——selfcheck 有两条断言
+ * 专查这两种情况，防止「改了 JSON 却没生效」。
  */
 
 export type SchoolWindow = [number, number];

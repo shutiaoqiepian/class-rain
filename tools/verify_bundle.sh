@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 PKG="$(cd "$(dirname "$0")/.." && pwd)"
-K="/media/iflytek/用户盘/anno-plugin-devkit"
+# 套件根目录（只用来找自带 tsc）。换机器时用环境变量覆盖，不必改本文件：
+#   ANNO_DEVKIT=/path/to/anno-plugin-devkit bash tools/verify_bundle.sh
+#   或直接指定编译器：TSC_BIN=/path/to/typescript/bin/tsc bash tools/verify_bundle.sh
+K="${ANNO_DEVKIT:-/media/iflytek/用户盘/anno-plugin-devkit}"
+TSC="${TSC_BIN:-$K/tools/typescript/bin/tsc}"
 cd "$PKG"
+echo "== 编译器 =="
+[ -f "$TSC" ] || { echo "ERROR: 找不到套件自带 tsc：$TSC"; echo "       用 ANNO_DEVKIT 或 TSC_BIN 指定；本项检查不能跳过"; exit 1; }
+node "$TSC" --version
 echo "== 编译（main.ts + lib/*.ts → main.js + lib/*.js）=="
-node "$K/tools/typescript/bin/tsc" -p tsconfig.json
+# tsc 非零退出 = 类型检查没过，直接失败。产物「虽然还是输出了」不算通过。
+node "$TSC" -p tsconfig.json
 cmp -s dist/main.js main.js && echo "dist/main.js == main.js" || { echo "ERROR: dist/main.js != main.js"; exit 1; }
 for f in dist/lib/*.js; do
   n="$(basename "$f")"
@@ -12,7 +20,20 @@ for f in dist/lib/*.js; do
 done
 echo "lib/*.js 与编译产物一致"
 echo "== 配置文件（JSON 模块导入）=="
-cmp -s dist/plugin.config.json plugin.config.json && echo "dist/plugin.config.json == plugin.config.json" || { echo "ERROR: tsc 没有输出配置文件"; exit 1; }
+# 这里比的是**内容**不是字节：tsc 会按自己的缩进/换行重新输出 JSON，
+# 拿手写（2 空格 + CRLF）和 tsc 产物（4 空格 + LF）做 cmp 永远不等，之前这条断言一直挡住交付。
+if node -e '
+const fs = require("fs");
+const a = JSON.parse(fs.readFileSync("plugin.config.json", "utf8"));
+const b = JSON.parse(fs.readFileSync("dist/plugin.config.json", "utf8"));
+const ka = Object.keys(a).sort(), kb = Object.keys(b).sort();
+if (JSON.stringify(ka) !== JSON.stringify(kb)) { console.error("键不一致：" + ka + " vs " + kb); process.exit(1); }
+for (const k of ka) { if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) { console.error("值不一致：" + k); process.exit(1); } }
+'; then
+  echo "dist/plugin.config.json 与 plugin.config.json 内容一致（tsc 未改写配置值）"
+else
+  echo "ERROR: tsc 没有输出配置文件，或产物与源不一致"; exit 1
+fi
 if grep -q 'require("../plugin.config.json")' lib/config.js; then echo "lib/config.js 通过模块导入读配置"; else echo "ERROR: 配置不是模块导入"; exit 1; fi
 echo "== 自检 =="
 node selfcheck.js | tail -3

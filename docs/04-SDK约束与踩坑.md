@@ -140,7 +140,10 @@ anno.mainwindow.webview.readyState.mountAllowed === true   // 唯一许可
 **风险**：公告程序升级后若改 id，移除会失效（甚至删错）。
 **现状**：本版不依赖这两个 id；若将来要恢复该做法，记得把 id 收在一个常量里并加存在性校验。
 
-### 坑 14 · archive-api 走系统 DNS 直连必超时
+### 坑 14 · archive-api 走系统 DNS 直连必超时（**历史，R0 已下线**）
+
+> ⚠️ **2026-12-13 起此坑只作历史记录**：观测回填（`lib/obs.js`）与「公共 DNS + IP 直连」通路
+> 已按公告栏开发者要求整体移除，**不得据此恢复 DNS 解析**。下面这段只解释当年为什么那样写。
 
 **现象**：R0 观测回填第一次直接 `https.get('https://archive-api.open-meteo.com/...')`
 恒在 5 秒左右超时，但 `api.open-meteo.com` 的预报取数却正常。
@@ -212,4 +215,49 @@ anno.mainwindow.webview.readyState.mountAllowed === true   // 唯一许可
 - [ ] 改了 `core.js` / `wording.js` 的话，与主程序对拍了吗（0 差异）？
 - [ ] 改的是 `.ts` 吗？改完编译了没有（`docs/05`），`lib/*.js` 拷回来了没有？
 - [ ] 有没有偷偷用 `fs` / `os` / `path` / `dns` / 子进程？自检 `[8] 合规` 组会拦。
-- [ ] `node selfcheck.js` 还是 **75 项**全过吗（2026-12-13 起 75/75；历史失败项见 `06` P0-3）？
+- [ ] `node selfcheck.js` 还是 **79 项**全过吗（2026-12-13 复核 79/79；回归 `tools/selfcheck-regressions.js` 22/22；历史失败项见 `06` P0-3）？
+- [ ] `node "<套件>/tools/typescript/bin/tsc" -p tsconfig.json` 退出码是 **0** 吗？
+  （非零 = 类型检查没过。产物照样会输出，别把「有产物」当成「编译通过」）
+
+---
+
+## 六、交付流程踩过的坑（2026-12-13 补）
+
+### 坑 16 · `tsc` 报 30 条 TS2580 却一直当正常
+
+**现象**：`node "$K/tools/typescript/bin/tsc" -p tsconfig.json` 每次都打印
+`Cannot find name 'require' / 'module' / 'Buffer'`，退出码 2，但 `dist/` 里照样有产物，
+于是每次都被当作「编译过了」——`tools/verify_bundle.sh` 开头就是 `set -e`，
+照理应该直接中断，实际却被人忽略成「环境噪音」。
+
+**原因**：套件要求插件 `types: []`、不引 `@types/node`（模板 tsconfig 就是这么写的），
+而本插件跑在主进程里，`require` / `module` / `Buffer` 是真实存在的 CommonJS 全局，
+没有声明就必然报错。
+
+**解法**：`lib/globals.d.ts` 只声明这三个名字（`require` 返回 `any`，`Buffer` 只声明
+`concat(...).toString()` 这一条链路）。声明文件不产生任何运行时代码，
+编译产物与声明前逐字节一致；`tsc` 退出码变 0，类型检查才真正开始起作用。
+**不要**用 `@ts-nocheck` / `@ts-ignore` / `any` 大范围兜底来「解决」它。
+
+### 坑 17 · 拿手写 JSON 跟 tsc 产物做字节比对
+
+**现象**：`verify_bundle.sh` 里 `cmp -s dist/plugin.config.json plugin.config.json` 永远失败，
+报「tsc 没有输出配置文件」，但 `dist/plugin.config.json` 明明存在且内容正确。
+
+**原因**：`resolveJsonModule` 会把 JSON **重新序列化**（4 空格缩进 + LF）；
+仓库里那份是手写的（2 空格 + CRLF）。字节永远不相等，但内容一模一样。
+
+**解法**：改成用 node 逐键逐值比较内容（保留「tsc 没输出」「值被改写」两种失败判定）。
+**教训**：校验要盯「真正要保证的东西」——这里要保证的是「配置值没被编译过程改动」，
+不是「文件字节相同」。
+
+### 坑 18 · 编译产物的字节形态绑定编译器版本
+
+**现象**：同一份 `.ts`，用套件自带 tsc 5.4.5 与 12-05 交付包里的 5.9.3 各编一次，
+`lib/config.js` / `lib/svgs.js` 不一样——差的是 `exports.fn = fn` 这句提升到文件开头还是留在函数后面。
+
+**事实**：这两个文件是仓库里仅有的用 `export function` 的模块（其余模块都用
+`module.exports = {...}` 整体导出，所以不受影响）。两种形态**语义完全相同**。
+
+**做法**：产物与编译器版本绑定是可接受的，但要写清用的是哪个版本；
+换版本重编后跑一次 `verify_bundle.sh` 并把产物一起提交，不要一半旧一半新。

@@ -174,13 +174,17 @@
 ## 11. 编译与必跑检查
 
 ```bash
-K="/media/iflytek/用户盘/anno-plugin-devkit"     # 套件根目录
-node "$K/tools/typescript/bin/tsc" -p tsconfig.json
+K="/media/iflytek/用户盘/anno-plugin-devkit"     # 套件根目录（换机器用 ANNO_DEVKIT/TSC_BIN 覆盖，别改脚本）
+node "$K/tools/typescript/bin/tsc" -p tsconfig.json   # 退出码必须是 0（非 0 = 类型检查没过）
 cp dist/main.js . && cp dist/lib/*.js lib/        # tsc 会顺带输出 dist/plugin.config.json
 node selfcheck.js                                  # 期望：全部通过 79 项
 node tools/selfcheck-regressions.js                # 期望：22 / 22
 bash tools/verify_bundle.sh                        # 交付前：编译一致性 + 合规 + 语言 + 页面红线
 ```
+
+> `tsc` 有类型错误也会照常产出 `dist/`，所以「有产物」不等于「编译通过」。
+> 2026-12-13 起由 `lib/globals.d.ts` 补齐 `require` / `module` / `Buffer` 三个运行时全局声明，
+> 退出码回到 0；不要用 `@ts-nocheck` / `@ts-ignore` 去消错（见 `docs/04` 坑 16）。
 
 ## 12. 三条硬红线（违反会被开发者打回）
 
@@ -200,7 +204,7 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
 | `docs/01-架构与数据流.md` | 谁负责什么、数据怎么流 |
 | `docs/02-界面规格.md` | 改界面：尺寸、字号、字号阶梯、字段来源 |
 | `docs/03-开发史与决策.md` | 为什么是现在这样、哪些路走不通 |
-| `docs/04-SDK约束与踩坑.md` | 写代码前必读（含 `anno.storage` 用法、15 条坑） |
+| `docs/04-SDK约束与踩坑.md` | 写代码前必读（含 `anno.storage` 用法、18 条坑） |
 | `docs/05-验证与部署.md` | 编译、装机、验收清单、回滚 |
 | `docs/06-已知问题与待办.md` | 问题台账（P0-4 / P0-5 已处理） |
 | `docs/07-数据说明技术事实.md` | 改「关于此插件」文案时的事实依据 |
@@ -230,6 +234,22 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
   算法 47 组输出 18,814 字节完全一致（等价于"算法没动"）。
 - **自检 79 项 + 回归 22 项全绿**。
 
+### 2026-12-13 第二轮（现存问题收敛）
+
+- **类型检查真的跑通了**：新增 `lib/globals.d.ts`（3 条最小声明），`tsc -p tsconfig.json` 退出码 0；
+  修掉 `core.ts` `levelFeel()` 的形参类型错误（`number` → `string`，产物算法逐字不变）。
+- **DOM 泄漏兜底**：`mount()` / `openPanel()` / `openInfo()` 改为「一进 DOM 就登记引用」，
+  中途被卸载/重挂时 `unmount()` 也能清掉，避免遮罩永久盖住公告页。
+- **死代码清理**：删 `net.ts` 的 `raceGet()`、`ui.ts` 的 `SCHOOL_TEXT` 与 `.crp-school`、
+  `alarm.ts` `fetchHTML()` 的无用形参；去掉 `.crp-close` 里互相打架的重复 `min-height`（渲染不变）。
+- **过期注释纠正**：`net.ts` 头部不再说「公共 DNS 直连」还在用；`alarm.ts` 不再说「SDK 没有存储接口」；
+  `config.ts` 不再说「配置写在代码里、JSON 只是快照」。
+- **交付门禁修好**：`tools/verify_bundle.sh` 的配置比对改比内容（原来比字节，永远不过）、
+  编译器路径支持 `ANNO_DEVKIT` / `TSC_BIN` 覆盖。**本轮 `bash tools/verify_bundle.sh` = VERIFY OK**。
+- **文件名统一**：`agent.md` → `AGENTS.md`（大小写敏感的 Linux/网页端也能找到；内容未改）。
+- 验证：`tsc` 退出码 0（TS 5.9.3）· `node selfcheck.js` **79/79** · `node tools/selfcheck-regressions.js` **22/22** ·
+  `bash tools/verify_bundle.sh` 全绿。
+
 ## 16. 版本库与远程
 
 | 项 | 值 |
@@ -255,9 +275,11 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
 |---|---|---|
 | 真机验证（触摸、2–3 米可读性、面板排版） | 需要并进内置版本后在一体机上复测 | 开发者 + 你 |
 | 图标换 `<i class="bi bi-…">` | 无法确认公告页是否已加载 bootstrap-icons 字体，猜错会让图标消失 | 开发者确认字体 |
-| 套件自带 tsc 复编 `main.js` | 本机无套件 tsc，当前产物用 TypeScript 5.4.5 编出 | 开发机执行 `verify_bundle.sh` |
+| 套件自带 tsc 复编 `main.js` | 2026-12-13 已用 12-05 交付包里**套件自带 TypeScript 5.9.3** 复编通过（退出码 0，`main.js`/`lib/*.js` 与产物逐字节一致）；开发机若用旧版 5.4.5，`lib/config.js`/`lib/svgs.js` 只差 `exports.fn = fn` 的提升位置（语义相同，见 `docs/04` 坑 18） | 开发机执行 `TSC_BIN=… bash tools/verify_bundle.sh` 复核 |
 | 服务端 API + 访问 Key 接入 | 规范未定；按答复**不得自行假设协议** | 开发者定规范后我接 |
 | 历史样本与准确率统计 | 归我方服务端负责，不在插件里做 | 同上 |
+
+> 上表对应的证据、查到的具体事实与下一步动作，逐条写在 `docs/06` P2-3。
 
 ## 18. 已知风险
 

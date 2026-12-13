@@ -1,15 +1,16 @@
 "use strict";
 /**
- * ui.js —— 展开页（严格按原程序真实坐标还原，竖版单列）
+ * ui.ts —— 展开页（竖版单列）
  *
  * 基准：原程序在 1294×1597 下画出的 69 个文字/图片元素的实测坐标与字号。
- * 竖版改单列：今日卡在上、次日卡在下，其余版式比例沿用原程序。
+ * 竖版改单列：今日卡在上，另一日压成底部摘要条，其余版式比例沿用原程序。
  *
- * 用户明确要求（本轮）：
- *   · 去掉「切到简略」切换按钮、去掉 A−/A+ 字号按钮（字号改为自适应窗口）
- *   · 单日与次日都在这一页里给出摘要，不需要切换
+ * 已定的产品口径（不要再加回来）：
+ *   · 不做「切到简略」切换、不做 A−/A+ 字号按钮（字号随窗口自适应）
+ *   · 单日聚焦 + 另一日摘要条，不靠切换看两天
  *   · 页脚必须保留署名「2027届10班 薯条切片」
- *   · 数据说明用原程序原文五节
+ *   · 「关于此插件」= 四节正文（免责 / 数据来源 / 降水与雷阵雨 / 准确度）
+ *     + 第五节「数据来源与图表说明」
  */
 import type { PanelData, Day, AlarmItem, Health, Drizzle, PluginConfig, CoreApi, WordingApi, AlarmApi } from "./types";
 const C = require("./core.js") as CoreApi;
@@ -18,8 +19,6 @@ const W = require("./wording.js") as WordingApi;
 
 const BAR_ID = "cr-bar";
 const PANEL_ID = "cr-panel";
-/* 校名用普通字体写死在此，不读任何学校图片资源 */
-const SCHOOL_TEXT = "";//"海口市第四中学";
 /* 页脚要写明「这次用的是哪个模型」。
    缓存里存的是接口的模型 id（ecmwf_ifs025 这种），这里翻成人能读的名字，
    别把下划线 id 直接甩到公告栏上。表里没有的 id 原样显示，不吞掉信息。 */
@@ -237,9 +236,8 @@ function panelCssRaw(): string {
     /* 顶栏（原 y 0..82 → 竖版 0..58） */
     p + " .crp-head{flex:0 0 auto;min-height:3em;padding:0.25em " + PAD + "px;display:flex;align-items:flex-start;",
     "border-bottom:0.0625em solid " + COL.line + "}",
-    /* 按审查要求删除学校校徽与书法校名图，不再用任何图片代表学校；
-       校名改用普通字体文字，不再造成「学校官方发布」的印象。 */
-    p + " .crp-school{font-size:0.8395em;font-weight:700;color:" + COL.txt2 + ";letter-spacing:0.02em;line-height:1.2;white-space:nowrap;align-self:center}",
+    /* 校徽与书法校名图已按审查要求删除（UI-001），不再用任何图片代表学校，
+       也不再显示校名文字，避免造成「学校官方发布」的印象。 */
     p + " .crp-titlebox{flex:0 1 auto;margin-left:0.6875em;display:flex;flex-direction:column;justify-content:flex-start;min-width:0}",
     p + " .crp-title{font-size:2rem;font-weight:700;margin-top: 11px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     p + " .crp-sub{font-size:0.8395em;color:" + COL.txt2 + ";margin-top:0.0625em;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
@@ -394,7 +392,7 @@ function panelCssRaw(): string {
     "color:" + COL.txt2 + ";font-family:inherit;font-size:0.8395em;font-weight:700;line-height:1.2;",
     "min-height:3.451em;padding:0.375em 1em;cursor:pointer;white-space:nowrap;box-shadow:none}",
     p + " .crp-infobtn:active{transform:scale(.98)}",
-    p + " .crp-close{flex:0 0 auto;min-height:2.25em;border:0;border-radius:62.4375em;",
+    p + " .crp-close{flex:0 0 auto;border:0;border-radius:62.4375em;",
     "background:" + COL.blue + ";color:#fff;font-family:inherit;font-size:0.8395em;font-weight:700;",
     "letter-spacing:0.05em;min-height:3.451em;padding:0.375em 1.5em;cursor:pointer;white-space:nowrap;",
     "box-shadow:0 2px 8px rgba(36,101,214,.34)}",

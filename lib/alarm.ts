@@ -2,7 +2,7 @@
 import type { PluginConfig, AlarmItem } from "./types";
 
 /**
- * alarm.js —— 气象预警（原样转述中国气象局公开发布）
+ * alarm.ts —— 气象预警（原样转述中国气象局公开发布）
  *
  * 口径与主程序 rain_forecast.py 完全一致，三道关全过才显示：
  *   1) 发布单位是本地台（本校所在区台 / 本市市台 / 省台）
@@ -27,12 +27,12 @@ function log(level: string, msg: string): void {
   } catch (e) { /* 日志失败不影响主流程 */ }
 }
 
-/* 只走系统 HTTPS 直连（保留 SNI、证书按域名正常校验）；
+/* 只走系统 HTTPS 直连（DNS、代理、证书校验全交给系统）；
    失败抛错，交给 main.ts 的 ROBUST-001 保留旧预警。 */
 
 const ALARM_API = "https://www.nmc.cn/rest/findAlarm";
 
-// 预警详情页 URL 模板，为什么要直接去抓html？
+// 列表接口只给 alertid，预警正文要另外抓详情页那一句
 const ALARM_DETAIL = "https://m.nmc.cn/publish/alarm/%s.html";
 const ALARM_LEVELS = ["红色", "橙色", "黄色", "蓝色"];
 const ALARM_IRRELEVANT = [
@@ -130,13 +130,8 @@ function httpsOnce(host: string, pathAndQuery: string, timeoutMs: number): Promi
   });
 }
 
-// 原来的 requestText 被合并
-
-/**
- * 获取预警页面 HTML，失败返回空字符串；具体失败处理由调用方负责 
- * @returns html内容
- */
-async function fetchHTML(url, timeoutMs, quick) {
+/** 取页面文本，失败返回空字符串（失败处理由调用方负责：预警不得影响降水主流程） */
+async function fetchHTML(url: string, timeoutMs?: number): Promise<string> {
   try {
     const requestURL = new URL(String(url));
     const pathAndQuery = requestURL.pathname + requestURL.search;
@@ -231,9 +226,9 @@ function alarmKeep(issuer: string, cfg: PluginConfig, signal: string, body: stri
 }
 
 /** 抓预警原文那一句 */
-async function alarmBody(alertid) {
+async function alarmBody(alertid?: string): Promise<string> {
   if (!alertid) return "";
-  const html = await fetchHTML(ALARM_DETAIL.replace("%s", alertid), 4500, true);
+  const html = await fetchHTML(ALARM_DETAIL.replace("%s", alertid), 4500);
   if (!html) return "";
   let text = html
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
@@ -246,7 +241,7 @@ async function alarmBody(alertid) {
 }
 
 /* ------------------------------------------------------------------ 取数 */
-async function fetchAlarms(cfg) {
+async function fetchAlarms(cfg: PluginConfig): Promise<AlarmItem[]> {
   const prov = String(cfg.alarm_province || "海南");
   const url =
     ALARM_API +
@@ -254,7 +249,7 @@ async function fetchAlarms(cfg) {
     encodeURIComponent(prov);
   /* ROBUST-001：取数失败必须抛错，让调用方保留上一次的预警；
      旧写法返回 [] 会被当成「今天没预警」，把旧预警整块清空。 */
-  const raw = await fetchHTML(url, 6000, true);
+  const raw = await fetchHTML(url, 6000);
   if (!raw) throw new Error("预警接口无响应");
   let data;
   try {
@@ -371,7 +366,8 @@ function alarmTimeText(t?: string): string {
 }
 
 /* ------------------------------------------------------------------ 缓存
-   只在内存里留一份：插件不允许自己读写文件，SDK 也没有提供存储接口。
+   预警只在内存里留一份，不写 anno.storage：那个存储键 `forecast-snapshot` 专用于
+   降水快照（见 net.ts），免得两条链路互相覆盖。
    影响：重启后第一条预警要等一次刷新（最长 20 分钟去重窗口），界面显示
    「正在取数」而不是空白。 */
 let memoryAlarmCache = { at: 0, items: [] };

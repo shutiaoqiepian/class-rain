@@ -2,12 +2,12 @@
 /**
  * class-rain —— 班级降水预报 · 公告栏插件
  *
- * 分层：
- *   lib/core.js     纯算法：分段 / 分级 / 对流 / 概率校准（改它要与 rain_forecast.py 对拍）
- *   lib/wording.js  纯文案：横幅大字、按钮短语、模型名
- *   lib/net.js      取数与缓存：HTTPS 直连 / 公共 DNS 直连，均校验证书
- *   lib/ui.js       纯界面：静态 HTML + CSS，面板内字号一律 em
- *   lib/config.js   配置（值写在代码里，插件不读文件）
+ * 分层（改代码只改 .ts，同名 .js 是编译产物）：
+ *   lib/core.ts     纯算法：分段 / 分级 / 对流 / 概率校准（改它要与 rain_forecast.py 对拍）
+ *   lib/wording.ts  纯文案：横幅大字、按钮短语、模型名
+ *   lib/net.ts      取数与缓存：只走 HTTPS 直连；快照写 SDK 的 anno.storage
+ *   lib/ui.ts       纯界面：静态 HTML + CSS，面板内字号一律 em
+ *   lib/config.ts   配置：DEFAULTS + plugin.config.json（JSON 模块导入，不读文件）
  *   main.ts         本文件：只做生命周期、挂载、点击、定时刷新
  *
  * 铁律：公告页不能执行脚本。交互一律 addEventListener 绑元素 id，
@@ -22,7 +22,7 @@ const CFG = require("./lib/config.js");
 
 const PLUGIN_ID = "class-rain";
 
-/** 配置全部来自 lib/config.js（写死在代码里）；这里只补在校时段 */
+/** 配置 = lib/config.ts 的 DEFAULTS + plugin.config.json 覆盖；这里只补在校时段 */
 function loadConfig(): any {
   const cfg: any = CFG.defaultConfig();
   cfg._school_hours = C.schoolHoursOf(cfg);
@@ -339,11 +339,11 @@ async function mount() {
       return;
     }
     await root.appendChild(bar);
+    barEl = bar;   /* 先登记再 await：clearBodyPadding() 期间被卸载/重挂时，unmount() 才删得掉 */
     /* 浮动按钮不占版面：靠 z-index 浮在公告内容之上，body 的 padding 必须归零
        （旧版本贴底时加过 76px，这里主动清掉，避免公告内容被永久压短） */
     await clearBodyPadding();
 
-    barEl = bar;
     unbindBar = await bar.addEventListener("click", function () {
       void openPanel().catch(function (e) { safeLog("warn", "点击处理失败：" + String(e && e.message)); });
     });
@@ -477,10 +477,12 @@ async function openPanel() {
       await panel.setAttribute("role", "dialog");
       await panel.setInnerHTML(U.errorPanelMarkup(lastError));
       await root.appendChild(mask);
+      maskEl = mask;   /* 理由同下面正常分支：一进 DOM 就登记，打断时 unmount() 才删得掉 */
       if (destroyed || !annoRef) return;
       await root.appendChild(panel);
+      panelEl = panel;
       if (destroyed || !annoRef) return;
-      maskEl = mask; panelEl = panel; panelOpen = true;
+      panelOpen = true;
       panelGuardUntil = Date.now() + 500;
       await bindPanel();
       const retry = await dom.querySelector("#crp-retry");
@@ -513,11 +515,15 @@ async function openPanel() {
     await panel.setAttribute("role", "dialog");
     const data = panelData();
     await panel.setInnerHTML(U.panelMarkup(data, config, nowHour()));
+    /* 元素一进 DOM 就登记，不再等后面统一赋值：中途被打断（destroyed / 重挂）时
+       只有 unmount() 找得到它；否则遮罩会永久盖在公告页上（z-index 9400），整页点不动。 */
     await root.appendChild(mask);
+    maskEl = mask;
     if (destroyed || !annoRef) return;
     await root.appendChild(panel);
+    panelEl = panel;
     if (destroyed || !annoRef) return;
-    maskEl = mask; panelEl = panel; panelOpen = true;
+    panelOpen = true;
     panelGuardUntil = Date.now() + 500;
     await bindPanel();
     unbindMask = await mask.addEventListener("click", function () { void closePanel(); });
@@ -554,8 +560,9 @@ async function openInfo() {
     await el.setAttribute("data-anno-plugin", PLUGIN_ID);
     await el.setInnerHTML(U.infoMarkup(panelData()));
     await root.appendChild(el);
+    infoEl = el;   /* 先登记再判存活，理由同 openPanel()：被打断时 unmount() 才能删掉 */
     if (destroyed || !annoRef) return;
-    infoEl = el; infoOpen = true;
+    infoOpen = true;
     /* 看说明时先暂停自动关闭，免得看到一半面板自己没了 */
     autoCloseStop();
     const x = await dom.querySelector("#cr-info-x");

@@ -1,6 +1,32 @@
 # class-rain 交付包清单
 
-版本：2.2.0（2026-12-13，收开发者答复后修订）
+版本：2.2.0（2026-12-13，第二轮整改后重新编译）
+
+## 2026-12-13 · 第三轮（现存问题收敛 / 交付质量整改）
+
+- **重新编译**：用套件自带 **TypeScript 5.9.3** 全量重编，`tsc -p tsconfig.json` **退出码 0**
+- **补 `lib/globals.d.ts`**（新增，19 行，不含运行时逻辑）：只声明 `require` / `module` / `Buffer`
+  三个真实存在的 CommonJS 全局。此前缺声明导致每次编译报 30 条 TS2580、退出码 2，
+  「编译失败」被当成正常现象（产物照样输出）。现在类型检查重新成为真门禁。
+- **类型缺陷**：`lib/core.ts` `levelFeel()` 形参 `number` → `string`（与实现、`types.ts` 的 `CoreApi` 一致）；
+  纯类型修正，产物算法逐字不变。
+- **稳定性**：`main.ts` `mount()` / `openPanel()` / `openInfo()` 改为「一进 DOM 就登记引用」，
+  中途被卸载/重挂时 `unmount()` 也能清掉，避免遮罩（z-index 9400）永久盖住公告页。
+- **死代码**：删 `net.ts` `raceGet()`（公共 DNS 通路遗留）、`ui.ts` `SCHOOL_TEXT` 与 `.crp-school`、
+  `alarm.ts` `fetchHTML()` 的无用形参 `quick`；去掉 `.crp-close` 里被覆盖的重复 `min-height`。
+- **过期注释**：`net.ts` 头部不再描述「公共 DNS 直连」为现状；`alarm.ts` 不再写「SDK 没有存储接口」；
+  `config.ts` 不再写「配置写在代码里、JSON 只是快照」。
+- **交付门禁**：`tools/verify_bundle.sh` 的 `plugin.config.json` 比对由**字节**改为**内容**（原来 tsc 重排
+  缩进/换行导致该断言永远失败）；编译器路径支持 `ANNO_DEVKIT` / `TSC_BIN` 覆盖。
+  本轮 `bash tools/verify_bundle.sh` = **VERIFY OK**。
+- **文件名统一**：`agent.md` → `AGENTS.md`（内容未改，仅大小写；Linux/网页端大小写敏感也能找到）。
+- 验证：`tsc` 0 · `node selfcheck.js` **79/79** · `node tools/selfcheck-regressions.js` **22/22** ·
+  `bash tools/verify_bundle.sh` 全绿。
+- 未变：UI 视觉与交互、气象算法口径、测试项数量与断言强度、零 npm 依赖、网络只走 HTTPS。
+
+> 编译器版本提醒：`lib/config.js`、`lib/svgs.js` 这两个用 `export function` 的模块，
+> 在不同 tsc 版本下只有 `exports.fn = fn` 的提升位置不同（语义相同，见 `docs/04` 坑 18）。
+> 上面的 md5 对应本次 5.9.3 编译结果；换版本重编后请连产物一起提交。
 
 ## 2026-12-13 · 第二轮（收到开发者答复后）
 
@@ -35,41 +61,44 @@ md5（打包内容；MANIFEST.md 自身与 docs/ 不列；本机为 Windows，�
 
 ```
 # 入口与配置
-9d121e23fea0dd8454097e2d5215723f  main.ts
-fd8d6d9ad485076f4023fc06efee30ad  main.js
+e229a139905d8c0b0cfcb870ac131508  main.ts
+8711022df4c273482825051d2ed45926  main.js
 3745ce6b32234e67fc1dc78c12426110  tsconfig.json
 f9b8438f1c3b2e229b77dc9e7ca239e1  plugin.config.json
 
 # 源码（改这里）
-1661978be3882e4e981cae2716718fb2  lib/alarm.ts
-09c01388aabc160b0830e68cfc762675  lib/config.ts
-8f342903b41fae9670f54eb0e9a4b5c0  lib/core.ts
-5717e42fb75b1cb4e7e03742280952cb  lib/net.ts
+e81bf868cf9b48ea0fe52c45150cf545  lib/alarm.ts
+f45cf98c1f93501a70915e56ca8b14a0  lib/config.ts
+7b17e805e3d5e9586ea0f1540f562eb4  lib/core.ts
+7ac875c77f70886513f06356045cd6db  lib/globals.d.ts
+8d9d551358c1e3e1505b4dd6f7b23e2d  lib/net.ts
 8abb9bd002bbbcea3c44d1845aaa99c4  lib/svgs.ts
 2cd5e2c32906530e167f50d09e08fb7d  lib/types.ts
-1edf83f5ca1f6fdf9e30332bc23fed7b  lib/ui.ts
+7753e62b760b3679f1ef150eea00169b  lib/ui.ts
 d2a04846436f5289e5a9689512fd94ad  lib/wording.ts
 
 # 编译产物（运行时加载这份；不要直接改）
-318a1e573607fd3fe081bd0a27842efa  lib/alarm.js
-f9b01f9b8f2c941808631cb3794ff7cc  lib/config.js
-f4dc16973cff7b4855877a239e00c463  lib/core.js
-2e5b1208a9f3fe32e0a3c88e9718dbc3  lib/net.js
-72395bd1a903d2fc55d4483dd06bed15  lib/svgs.js
+cebfbda5feed424df44edd4616275286  lib/alarm.js
+89a55ff28fb0967fc5165a96274094dc  lib/config.js
+af2fb8b6fb953c4a53b2b9e98b8ddb5f  lib/core.js
+b03ef996614981b6a192bd812f0b0676  lib/net.js
+e50347fd5ccb25370c4309b3f18a00c7  lib/svgs.js
 8963201168a2449f79025884824955f2  lib/types.js
-06b968855fc3e21452aa37224bafb35e  lib/ui.js
+8f3bbc6d973bfb514b8419e63f6ea22f  lib/ui.js
 7325c28b13ffb9d78f9b833949ffe82e  lib/wording.js
 
 # 自检
 ac94433bb94dadefd1620936efea0e92  selfcheck.js
 2fa9350a9174a5ec3c2676a939674059  tools/selfcheck-regressions.js
-9a6af5dccdd884ca00488f63b583e0db  tools/verify_bundle.sh
+2c5a20ad78c2b6c8fe3ccd8ab768d13b  tools/verify_bundle.sh
 ```
 
-> 编译（套件内自带 tsc）：
+> 编译（套件内自带 tsc；换机器用 `TSC_BIN` / `ANNO_DEVKIT` 覆盖 `verify_bundle.sh` 里的默认路径）：
 > `node "$K/tools/typescript/bin/tsc" -p tsconfig.json && cp dist/main.js . && cp dist/lib/*.js lib/`
+> —— **退出码必须是 0**。
 >
 > 部署目录必须含 `plugin.config.json`（`lib/config.js` 会 `require("../plugin.config.json")`）。
 >
-> `lib/core.ts` 与 `lib/wording.ts` 只加了类型标注，算法口径与 2.1.1 版逐项一致
-> （47 组输出 18,814 字节完全一致），因此不需要与 `rain_forecast.py` 重新对拍。
+> `lib/core.ts` 与 `lib/wording.ts` 只加类型标注/注释，算法口径与 2.1.1 版逐项一致
+> （47 组输出 18,814 字节完全一致）；2026-12-13 第三轮又把 `levelFeel()` 的形参标注由 `number`
+> 改成 `string`——**类型擦除，产物里的函数体逐字未变**，因此仍不需要与 `rain_forecast.py` 重新对拍。
