@@ -175,6 +175,10 @@ export interface CoreApi {
   chartAxisMax(slots: (Slot | null)[]): number;
   axisLabel(v: number): string;
   rainColor(mm: number): string;
+  /** 小时雨强分级名（"无明显降水" / "毛毛雨" / "小雨" / "中雨" / "大雨" / "暴雨"） */
+  rateLevel(mmh: number): string;
+  /** 24 小时累计雨量分级名（"无降水" / "毛毛雨" / … / "大暴雨"） */
+  totalLevel(mm: number): string;
   rainTone(seg: Segment): [string, string];
   levelFeel(level: string): string;
   fmtMm(v: number): string;

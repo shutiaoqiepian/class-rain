@@ -10,9 +10,9 @@
 
 ## 生成本次快照时的条件
 
-- 生成时间：2026-12-13 11:49（北京时间）
+- 生成时间：2026-12-13 13:16（北京时间）
 - 数据：`lib/net.js` 真实取数，`HTTPS直连` · 多模式融合 `ecmwf_ifs025,gfs_seamless`（页脚显示「ECMWF IFS + NOAA GFS」）
-- 气象预警：中国气象局公开接口返回 1 条（海口市气象台 大雾黄色预警），按真实内容渲染
+- 气象预警：中国气象局公开接口本次返回 0 条（上一次生成时为 1 条大雾黄色预警），按真实内容渲染
 - 视口：768×1014 CSS 像素（真机实测，见 `docs/02`）；面板 85vw×85vh = 653×862
 - 截图：无头 Edge，`--force-device-scale-factor=2` → PNG 1536×2028（2 倍图，便于看清字号）
 
@@ -28,6 +28,19 @@ msedge --headless=new --disable-gpu --hide-scrollbars --force-prefers-reduced-mo
        --window-size=768,1014 --force-device-scale-factor=2 --virtual-time-budget=4000 \
        --screenshot="预览产物/展开页-今日.png" "file:///<仓库绝对路径>/预览产物/展开页-今日.html"
 ```
+
+## 排版审计（客观检查，不靠肉眼）
+
+`tools/audit-panel.js` 用无头 Edge 把这两份 HTML 量一遍，报出溢出、裁切、元素重叠、
+对比度、行数与字号阶梯。每轮改版后都跑，退出码 1 = 有 FAIL：
+
+```bash
+node tools/audit-panel.js            # 缺省审计上面两份
+node tools/audit-panel.js 某个.html   # 也可以审计任意一份
+```
+
+> 它只抓矩形关系：伪元素、字形超出自身行盒、圆角边缘裁切抓不到；
+> 字体按截图机的 Microsoft YaHei 量，一体机换成 Noto Sans SC 字宽会略有差别。
 
 ## 看图时要知道的三件事
 

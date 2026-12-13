@@ -55,9 +55,62 @@ const COL = {
   stub: "#eef4fb", stubEdge: "#a9c1d8",
 };
 
+/**
+ * 面板设计变量：整页只在 #cr-panel 上声明一次，各区块不再各写一套。
+ * 改间距 / 圆角 / 阴影 / 底色只改这里，避免同一个语义出现两种数值。
+ *   间距：--cr-gap 区块之间；--cr-pad 卡片内边距；--cr-tight 标题与正文
+ *   圆角：卡片 0.875em（与面板同），内层 0.5em
+ *   阴影：只给"浮在底色之上"的卡片用；内层元素只用底色区分，不叠阴影
+ */
+const VARS_CSS = [
+  "#cr-panel{--cr-bg:#f4f7fb;--cr-card:#ffffff;--cr-line:#e3eaf2;--cr-line2:#cfd9e5;",
+  /* --cr-ink3 取 #4f6378：次要文字会落在 #f1f5fa（时段底色 / 折叠区）上，
+     #5d7186 在那个底色上只有 4.48:1，差 0.02 不到 AA 4.5。 */
+  "--cr-ink:#15283d;--cr-ink2:#3d556b;--cr-ink3:#4f6378;",
+  "--cr-blue:#2465d6;--cr-blue-soft:#eaf1fc;",
+  "--cr-ok:#117a52;--cr-warn:#a85000;--cr-bad:#c43636;",
+  "--cr-fill:#f1f5fa;--cr-fill2:#e9eff6;",
+  "--cr-gap:0.5em;--cr-pad:0.6875em 0.875em;--cr-tight:0.3125em;",
+  "--cr-r:0.875em;--cr-r2:0.5em;",
+  "--cr-shadow:0 1px 2px rgba(20,50,90,.05),0 4px 14px rgba(20,50,90,.07)}",
+].join("");
+
+/* 图表专用色：只按 core.rateLevel() 的现有分级映射，不新增档位。
+   弱雨（毛毛雨/小雨）浅蓝 → 中雨标准蓝 → 大雨深蓝 → 暴雨紫。
+   语义与「小时雨强」一致，柱体、时段色条、迷你图共用同一张表。
+   每档三个值：[柱色, 同档浅底, 同档文字色]。都写死色值，不用 color-mix（宿主 Chromium 版本未知）。
+   柱色是图形元素，白卡上必须 ≥3:1（WCAG 1.4.11）；文字色要在浅底上 ≥4.5:1，所以单独给一档深色，
+   不能直接拿柱色当字色。 */
+const RAIN_TONE: Record<string, [string, string, string]> = {
+  "无明显降水": ["#a9bdd1", "#f2f5f9", "#5a6f85"],
+  "毛毛雨": ["#4f97e0", "#eaf2fd", "#1b5fb8"],
+  "小雨": ["#3b86e0", "#e5effc", "#1b5fb8"],
+  "中雨": ["#1f5fd0", "#e3ebfb", "#1a4fae"],
+  "大雨": ["#17408f", "#e3e9f6", "#173a7d"],
+  "暴雨": ["#5b3fa8", "#eeeaf8", "#4f3396"],
+};
+
+/** 分级名 → 柱色；未知分级按「无明显降水」处理，不新造档位 */
+function rainInk(level: string): string {
+  return (RAIN_TONE[level] || RAIN_TONE["无明显降水"])[0];
+}
+
+/** 分级名 → 同档浅底 */
+function rainSoft(level: string): string {
+  return (RAIN_TONE[level] || RAIN_TONE["无明显降水"])[1];
+}
+
+/** 分级名 → 同档文字色（浅底上的正文用，与柱色区分） */
+function rainText(level: string): string {
+  return (RAIN_TONE[level] || RAIN_TONE["无明显降水"])[2];
+}
+
+/** 图例要列出的档位（与 core.rateLevel() 的产出同名，不另起名字） */
+const LEGEND_LEVELS = ["无明显降水", "毛毛雨", "小雨", "中雨", "大雨", "暴雨"];
+
 const BANNER_BG = {
-  "#c43636": "#f9cfcf", "#a85000": "#fadcc2", "#2465d6": "#d9e6f8",
-  "#946000": "#f8e5ae", "#117a52": "#d2eee1",
+  "#c43636": "#fbe9e9", "#a85000": "#fbefe2", "#2465d6": "#e8f0fc",
+  "#946000": "#fbf3dc", "#117a52": "#e3f4ec",
 };
 
 /* 图标数据在 lib/svgs.ts（bootstrap-icons 的 path 数据与选图规则都在那边） */
@@ -124,17 +177,19 @@ function pxToEm(css: string): string {
  *      accessibility.md › Cognitive「Tightening animation springs to reduce bounce effects」
  *      motion.md › Providing feedback「Let people cancel motion」→ 总时长 < 500ms */
 const MOTION_CSS = [
-  "#cr-panel{--cr-ease:cubic-bezier(.2,.8,.25,1);--cr-ease-press:cubic-bezier(.3,.7,.4,1);--cr-dur:380ms;--cr-dur-fast:120ms}",
+  "#cr-panel{--cr-ease:cubic-bezier(.2,.8,.25,1);--cr-ease-press:cubic-bezier(.3,.7,.4,1);--cr-dur:320ms;--cr-dur-fast:120ms}",
   "@keyframes cr-in{from{opacity:0;transform:translateY(0.5em)}to{opacity:1;transform:none}}",
   /* ②面板专用关键帧：必须带着 translate(-50%,-50%)，否则动画会用 transform:none 覆盖居中 */
   "@keyframes cr-panel-in{from{opacity:0;transform:translate(-50%,-50%) translateY(0.6em)}to{opacity:1;transform:translate(-50%,-50%)}}",
+  "@keyframes cr-fade{from{opacity:0}to{opacity:1}}",
+  "#cr-mask{animation:cr-fade 220ms linear both}",
   "#cr-panel{animation:cr-panel-in var(--cr-dur) var(--cr-ease) both}",
   "#cr-panel .crp-banner{animation:cr-in var(--cr-dur) var(--cr-ease) both}",
-  "#cr-panel .crp-card{animation:cr-in var(--cr-dur) var(--cr-ease) 60ms both}",
-  "#cr-panel .crp-strip{animation:cr-in var(--cr-dur) var(--cr-ease) 120ms both}",
-  "#cr-panel .crp-alarm{animation:cr-in var(--cr-dur) var(--cr-ease) 120ms both}",
+  "#cr-panel .crp-alarm{animation:cr-in var(--cr-dur) var(--cr-ease) 40ms both}",
+  "#cr-panel .crp-card{animation:cr-in var(--cr-dur) var(--cr-ease) 80ms both}",
+  "#cr-panel .crp-strip{animation:cr-in var(--cr-dur) var(--cr-ease) 140ms both}",
   "#cr-panel .crp-close,#cr-panel .crp-infobtn,#cr-panel .crp-strip .sb,#cr-panel .crp-x{transition:transform var(--cr-dur-fast) var(--cr-ease-press)}",
-  "@media (prefers-reduced-motion:reduce){#cr-panel,#cr-panel *{animation:none!important;transition:none!important}}",
+  "@media (prefers-reduced-motion:reduce){#cr-panel,#cr-panel *,#cr-mask{animation:none!important;transition:none!important}}",
 ].join("\n");
 
 function panelCss(): string {
@@ -142,7 +197,8 @@ function panelCss(): string {
      这条必须放在 pxToEm() 之后：pxToEm 把源里的 px 折成 em（按 16px 基准），
      这里再把面板根字号钉成固定 px，1em = 20.25px 才稳定，不随窗口变化。
      内部一律 em，改这一处即整页缩放；#cr-info 仍固定 16px。 */
-  return pxToEm(panelCssRaw()) + "\n#cr-panel{font-size:20.25px}\n#cr-info{font-size:16px}\n" + MOTION_CSS;
+  return pxToEm(panelCssRaw()) + "\n" + VARS_CSS +
+    "\n#cr-panel{font-size:20.25px}\n#cr-info{font-size:16px}\n" + MOTION_CSS;
 }
 
 /* ------------------------------------------------------------------ 浮动按钮（原摘要条）
@@ -233,57 +289,63 @@ function panelCssRaw(): string {
     p + " *{box-sizing:border-box;margin:0;padding:0;line-height:inherit;letter-spacing:normal;",
     "text-transform:none;float:none;max-width:none}",
 
-    /* 顶栏（原 y 0..82 → 竖版 0..58） */
-    p + " .crp-head{flex:0 0 auto;min-height:3em;padding:0.25em " + PAD + "px;display:flex;align-items:flex-start;",
-    "border-bottom:0.0625em solid " + COL.line + "}",
+    /* 顶栏：标题与右侧状态、按钮同一条中线（原来 align-items:flex-start + margin-top:11px
+       让标题往下贴，上下留白 24:6，视觉上像没对齐） */
+    p + " .crp-head{flex:0 0 auto;display:flex;align-items:center;gap:0.5em;",
+    "padding:0.375em " + PAD + "px;border-bottom:0.0625em solid var(--cr-line)}",
     /* 校徽与书法校名图已按审查要求删除（UI-001），不再用任何图片代表学校，
        也不再显示校名文字，避免造成「学校官方发布」的印象。 */
-    p + " .crp-titlebox{flex:0 1 auto;margin-left:0.6875em;display:flex;flex-direction:column;justify-content:flex-start;min-width:0}",
-    p + " .crp-title{font-size:2rem;font-weight:700;margin-top: 11px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-    p + " .crp-sub{font-size:0.8395em;color:" + COL.txt2 + ";margin-top:0.0625em;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    p + " .crp-titlebox{flex:0 1 auto;min-width:0;display:flex;flex-direction:column;justify-content:center}",
+    /* 页标题是静态标签，必须小于天气结论（L1 28px）：原来写 2rem（≈32px）既压过结论，
+       又相对页面根字号、不随面板缩放。降到 L3 21px 并弱化成次要色。 */
+    p + " .crp-title{font-size:1.037em;font-weight:700;line-height:1.2;color:var(--cr-ink2);",
+    "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    p + " .crp-sub{font-size:0.8395em;color:var(--cr-ink3);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     p + " .crp-hspace{flex:1 1 auto}",
-    p + " .crp-state{flex:0 0 auto;min-width:0;justify-content:flex-end;flex-wrap:nowrap;display:flex;align-items:center;align-self:center;gap:0.3125em;white-space:nowrap;overflow:hidden;font-size:0.8395em;color:" + COL.txt3 + "}",
-    p + " .crp-state span{font-weight:700;letter-spacing:0.02em}",
-    p + " .crp-state span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}",
-    p + " .crp-state i{flex:0 0 auto}",
-    p + " .crp-state i{width:0.5em;height:0.5em;border-radius:50%;display:block}",
+    p + " .crp-state{flex:0 0 auto;min-width:0;display:flex;align-items:center;justify-content:flex-end;",
+    "gap:0.3125em;white-space:nowrap;overflow:hidden;font-size:0.8395em;color:var(--cr-ink3)}",
+    p + " .crp-state span{font-weight:700;letter-spacing:0.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}",
+    p + " .crp-state i{flex:0 0 auto;width:0.5em;height:0.5em;border-radius:50%;display:block}",
     p + " .crp-clock{font-variant-numeric:tabular-nums}",
-    p + " .crp-dot{color:" + COL.line2 + "}",
+    p + " .crp-dot{color:var(--cr-line2)}",
     /* 2.55em ≈ 40pt：触摸目标的下限，别再调小 */
-    p + " .crp-x{flex:0 0 auto;margin-left:0.5em;width:2.55em;height:2.55em;border-radius:0.625em;min-width:2.55em;align-self:center;",
-    "border:0.0625em solid " + COL.line + ";background:#fff;color:" + COL.txt2 + ";font-family:inherit;",
+    p + " .crp-x{flex:0 0 auto;width:2.55em;height:2.55em;min-width:2.55em;border-radius:var(--cr-r2);",
+    "border:0.0625em solid var(--cr-line);background:#fff;color:var(--cr-ink2);font-family:inherit;",
     "font-size:1.037em;cursor:pointer;display:flex;align-items:center;justify-content:center}",
     p + " .crp-x:active{transform:scale(.98)}",
 
     /* 正文 */
-    p + " .crp-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0.4375em " + PAD + "px 0.3125em;display:flex;flex-direction:column;gap:0.4375em}",
+    p + " .crp-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;",
+    "padding:0.5em " + PAD + "px 0.375em;display:flex;flex-direction:column;gap:var(--cr-gap)}",
 
-    /* 横幅（原 y 94..186，高 92 → 竖版 66） */
-    p + " .crp-banner{position:relative;border-radius:0.875em;display:flex;align-items:center;flex:0 0 auto;",
-    "gap:0.6875em;padding:0.5em 0.9375em 0.5em 1.125em;min-height:3.25em}",
-    p + " .crp-banner .acc{position:absolute;left:0;top:0;bottom:0;width:0.25em;border-radius:0.6875em 0 0 0.6875em}",
-    p + " .crp-banner .bi{position:absolute;left:0.8125em;top:0.6875em;font-size:1.375em;line-height:1}",
+    /* 横幅：整页最重要的区域。结论 L1 28px，副标 L4 弱化，图标与文字同一条中线 */
+    p + " .crp-banner{position:relative;border-radius:var(--cr-r);display:flex;align-items:center;flex:0 0 auto;",
+    "gap:0.625em;padding:0.5625em 0.875em 0.5625em 1.0625em;min-height:3.5em}",
+    p + " .crp-banner .acc{position:absolute;left:0;top:0;bottom:0;width:0.25em;border-radius:var(--cr-r) 0 0 var(--cr-r)}",
     /* bootstrap 图标容器：沿用原 .bi 的定位，图标本体用 .bi-xxx 的字体 */
     p + " .crp-banner .crp-bi{flex:0 0 auto;align-self:center;display:flex;align-items:center;justify-content:center;line-height:1}",
-    p + " .crp-banner .crp-bi svg{width:1.375em;height:1.375em;display:block}",
-    /* 浮动按钮里的图标 */
+    /* 图标放大到与结论字等高并加粗一级：原来 1.375em 的细线图标配 28px 粗体字显得飘 */
+    p + " .crp-banner .crp-bi svg{width:1.75em;height:1.75em;display:block}",
 
     p + " .crp-banner .btxt{min-width:0;flex:1 1 auto}",
     /* 字号阶梯（em 基准 20.25px）：L1 28 / L2 25 / L3 21 / L4 17 / L5 15，只此五级 */
-    p + " .crp-banner .bt{font-size:1.3827em;font-weight:700;line-height:1.22;word-break:break-word}",
+    /* 结论是整页最重要的字，必须允许折行时把行填满：不用 break-word 逐字断，
+       改用 text-wrap:balance，让「今天中午12点到下午2点大概有暴雨」折成两行长度接近，
+       不出现「暴雨」两个字单独掉到第二行 */
+    p + " .crp-banner .bt{font-size:1.3827em;font-weight:700;line-height:1.22;text-wrap:balance}",
     /* 「⚡ 可能打雷」整块不拆行：否则「雷」字会单独掉到第二行 */
     p + " .crp-banner .crp-thunder{white-space:nowrap}",
-    p + " .crp-banner .bs{font-size:0.8395em;color:" + COL.txt2 + ";margin-top:0.1875em;line-height:1.4}",
-    p + " .crp-banner .bs b{font-weight:700;color:" + COL.txt + "}",
-    p + " .crp-banner .bpill{flex:0 0 auto;margin-left:0.75em;align-self:flex-start;background:#fff;",
-    "border-radius:62.4375em;padding:0.25em 0.8125em;font-size:0.8395em;font-weight:700;white-space:nowrap}",
+    p + " .crp-banner .bs{font-size:0.8395em;color:var(--cr-ink2);margin-top:0.1875em;line-height:1.4}",
+    p + " .crp-banner .bs b{font-weight:700;color:var(--cr-ink)}",
+    p + " .crp-banner .bpill{flex:0 0 auto;margin-left:0.625em;align-self:center;background:#fff;",
+    "border-radius:62.4375em;padding:0.3125em 0.8125em;font-size:0.8395em;font-weight:700;white-space:nowrap}",
 
-    /* 卡片（竖版单列，两张上下排） */
-    p + " .crp-card{background:" + COL.card + ";border-radius:0.875em;padding:0.4375em 0.75em 0.375em;",
-    "flex:1 0 auto;min-height:0;display:flex;flex-direction:column;box-shadow:0 1px 2px rgba(20,50,90,.05),0 4px 12px rgba(20,50,90,.06)}",
-    p + " .crp-ch{display:flex;align-items:center;flex-wrap:nowrap}",
+    /* 卡片（竖版单列） */
+    p + " .crp-card{background:var(--cr-card);border-radius:var(--cr-r);padding:var(--cr-pad);",
+    "flex:1 0 auto;min-height:0;display:flex;flex-direction:column;box-shadow:var(--cr-shadow)}",
+    p + " .crp-ch{display:flex;align-items:center;flex-wrap:nowrap;gap:0.5625em}",
     p + " .crp-day{font-size:1.2346em;font-weight:700;line-height:1.15}",
-    p + " .crp-date{font-size:0.8395em;color:" + COL.txt3 + ";margin-left:0.5625em;white-space:nowrap}",
+    p + " .crp-date{font-size:0.8395em;color:var(--cr-ink3);white-space:nowrap}",
     /* 描边颜色由行内 style 按雨量档给（复用 BANNER_BG 已有色值），底色太浅时胶囊边界靠它立住 */
     p + " .crp-chip{margin-left:auto;border:0.0625em solid;border-radius:62.4375em;padding:0.25em 0.75em;",
     "font-size:1.037em;font-weight:700;white-space:nowrap}",
@@ -294,95 +356,123 @@ function panelCssRaw(): string {
     p + " .crp-chart-empty{min-height:0!important;flex:0 0 auto!important}",
     p + " .crp-card.nogrow{flex:0 0 auto}",
     p + " .crp-empty{display:flex;align-items:center;justify-content:center;min-height:2.75em;margin-top:0.5em;",
-    "border-radius:0.625em;background:" + COL.segbg + ";color:" + COL.txt2 + ";font-size:0.7407em}",
-    /* 绘图区下限 5.75em → 6.75em，并压掉两层重复的 margin-top */
-    p + " .crp-chart{flex:1 1 auto;min-height:6.75em;margin-top:0.3125em;display:flex;flex-direction:column}",
-    p + " .crp-chead{margin-top:0;flex:0 0 auto}",
-    p + " .crp-chead .ct{font-size:0.8395em;font-weight:700;color:" + COL.txt + ";line-height:1.3}",
-    p + " .crp-bandrow{height:0.75em;position:relative;margin-left:2.75em;flex:0 0 auto}",
-    p + " .crp-bandlbl{position:absolute;top:0;transform:translateX(-50%);font-size:0.8395em;color:" + COL.txt3 + ";white-space:nowrap}",
-    p + " .crp-plot{position:relative;flex:1 1 auto;margin-left:2.75em;min-height:4.75em}",
+    "border-radius:var(--cr-r2);background:var(--cr-fill);color:var(--cr-ink2);font-size:0.8395em}",
+
+    /* 图表区：标题行（标题 + 单位 + 颜色说明）→ 现在行 → 绘图区 → 时间轴
+       绘图区上沿之外要留出峰值标签的位置（peak 会挂在 top:-1.4375em），
+       所以 margin-top 取 1.75em，而不是只够刻度文字的 0.625em */
+    p + " .crp-chart{flex:1 1 auto;min-height:6.75em;margin-top:var(--cr-tight);display:flex;flex-direction:column}",
+    p + " .crp-chead{margin-top:0;flex:0 0 auto;display:flex;align-items:baseline;flex-wrap:wrap;gap:0.125em 0.625em}",
+    p + " .crp-chead .ct{font-size:0.8395em;font-weight:700;color:var(--cr-ink);line-height:1.3}",
+    p + " .crp-chead .cu{font-size:0.7407em;color:var(--cr-ink3);line-height:1.3}",
+    p + " .crp-legend{margin-left:auto;display:flex;align-items:center;gap:0.5em;font-size:0.7407em;color:var(--cr-ink3)}",
+    p + " .crp-legend span{display:inline-flex;align-items:center;gap:0.25em;white-space:nowrap}",
+    p + " .crp-legend i{width:0.5em;height:0.5em;border-radius:0.125em;display:block}",
+    /* 「现在」独占一行：原来胶囊用 top:-16px 压在校时段标签行上，还侵入绘图区 11px、切断 100% 网格线 */
+    p + " .crp-nowrow{height:1.375em;position:relative;margin-left:2.75em;flex:0 0 auto}",
+    p + " .crp-nowpill{position:absolute;top:0;transform:translateX(-50%);background:var(--cr-blue);",
+    "color:#fff;font-size:0.7407em;font-weight:700;line-height:1.5;padding:0 0.4375em;border-radius:0.375em;white-space:nowrap}",
+    p + " .crp-nowpill.l{transform:none}",
+    p + " .crp-nowpill.r{transform:translateX(-100%)}",
+    /* 在校时段底带：标签放进带内左对齐，不再居中（居中会和「现在」胶囊抢位置） */
+    /* margin-top 1.75em：顶端的 100% 刻度文字以顶线为轴上下居中（占 0.5em），
+       峰值标签挂在绘图区上沿之外（占 1.25em），两样都要留位置，
+       否则刻度会压到图表标题上、峰值标签会压到标题行上 */
+    p + " .crp-plot{position:relative;flex:1 1 auto;margin:1.75em 0 0 2.75em;min-height:4.75em}",
+    p + " .crp-band{position:absolute;top:0;bottom:0;background:var(--cr-fill)}",
+    p + " .crp-bandlbl{position:absolute;top:0.1875em;font-size:0.7407em;line-height:1.3;color:var(--cr-ink3);white-space:nowrap}",
     p + " .crp-ylab{position:absolute;left:-44px;width:2.5em;text-align:right;transform:translateY(50%);",
-    "font-size:0.8395em;color:#3d556b;white-space:nowrap}",
-    p + " .crp-grid{position:absolute;left:0;right:0;border-top:0.0625em dashed #e8eef5}",
-    p + " .crp-band{position:absolute;top:0;bottom:0;background:" + COL.band + "}",
-    p + " .crp-vline{position:absolute;top:0;bottom:0;border-left:0.0625em dashed " + COL.line + "}",
-    p + " .crp-base{position:absolute;left:0;right:0;bottom:0;border-top:0.0625em solid " + COL.line2 + "}",
+    "font-size:0.7407em;color:var(--cr-ink3);white-space:nowrap}",
+    p + " .crp-grid{position:absolute;left:0;right:0;border-top:0.0625em dashed var(--cr-line)}",
+    p + " .crp-vline{position:absolute;top:0;bottom:0;border-left:0.0625em dashed var(--cr-line)}",
+    p + " .crp-base{position:absolute;left:0;right:0;bottom:0;border-top:0.0625em solid var(--cr-line2)}",
     p + " .crp-cols{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:flex-end}",
     p + " .crp-col{flex:1 1 0;height:100%;display:flex;align-items:flex-end;justify-content:center}",
     p + " .crp-bar{display:block;width:68%;border-radius:0.1875em 0.1875em 0 0}",
-    p + " .crp-bar.stub{height:0.25em;border-radius:0.125em;background:" + COL.stub + ";border:0.0625em solid " + COL.stubEdge + "}",
-    p + " .crp-bar.none{height:0.125em;border-radius:0;background:" + COL.line + "}",
-    /* 改白底 + COL.txt 深字，14.97:1。原来白字压同色柱顶只有 2.18:1，
-       而且把柱顶盖住、看不出柱子到底多高。柱色仍由 .crp-bar 表达，标签只负责报数。 */
-    p + " .crp-peak{position:absolute;transform:translateX(-50%);font-size:0.8395em;font-weight:700;",
-    "white-space:nowrap;background:#fff;color:" + COL.txt + ";padding:0 0.3125em;border-radius:0.25em;",
-    "line-height:1.3;box-shadow:0 1px 3px rgba(20,50,90,.18)}",
-    p + " .crp-peak.in{padding:0 0.3125em;border-radius:0.25em;line-height:1.3}",
+    /* 空心柱（可能飘点雨但测不出量）要有明确轮廓：原来与「无雨细底」只差 2.5px、颜色近乎白 */
+    p + " .crp-bar.stub{height:0.375em;border-radius:0.125em;background:#fff;border:0.0625em solid #7ea6cc}",
+    p + " .crp-bar.none{height:0.0625em;border-radius:0;background:var(--cr-line2)}",
+    /* 峰值标签：白底深字，压在柱顶上方；z-index 高于时间线，时间线不再切断它 */
+    p + " .crp-peak{position:absolute;z-index:3;transform:translateX(-50%);font-size:0.7407em;font-weight:700;",
+    "white-space:nowrap;background:#fff;color:var(--cr-ink);padding:0.0625em 0.375em;border-radius:0.25em;",
+    "line-height:1.3;border:0.0625em solid var(--cr-line2)}",
     p + " .crp-peak.l{transform:none}",
     p + " .crp-peak.r{transform:translateX(-100%)}",
-    p + " .crp-nowline{position:absolute;top:-2px;bottom:0;width:0.125em;background:" + COL.blue + "}",
-    p + " .crp-nowpill{position:absolute;top:-16px;transform:translateX(-50%);background:" + COL.blue + ";",
-    "color:#fff;font-size:0.8395em;font-weight:700;padding:0.125em 0.4375em;border-radius:0.375em;white-space:nowrap}",
-    /* 1em(20.25px) 装不下 17px 字的行盒（23.8px），数字会压到下一行「更多细节」上，放到 1.25em */
-    p + " .crp-xlab{flex:0 0 auto;height:1.25em;position:relative;margin-left:2.75em;font-size:0.8395em;color:#3d556b}",
-    p + " .crp-xlab i{position:absolute;top:0.125em;font-style:normal;transform:translateX(-50%)}",
+    /* 「现在」竖线：放在 .crp-cols 之前、不设 z-index，DOM 顺序保证它画在柱子下面，
+       不遮挡数据；峰值标签 z-index:3 压在最上层，不会被竖线切断。
+       竖线在半透明压在时段底带上时仍要看得清，所以用实色 + 上下留 0.25em 不顶到刻度线。 */
+    p + " .crp-nowline{position:absolute;top:0;bottom:0;width:0.125em;background:var(--cr-blue)}",
+    /* 时间轴行高按面板根字号算（1.25em = 25.3px），字号写在子元素 i 上：
+       字号写在容器上时 em 会相对容器自身字号，1.25em 只有 18.75px，装不下 15px 字的行盒 */
+    p + " .crp-xlab{flex:0 0 auto;height:1.25em;position:relative;margin-left:2.75em}",
+    p + " .crp-xlab i{position:absolute;top:0.125em;font-size:0.7407em;font-style:normal;transform:translateX(-50%);color:var(--cr-ink3)}",
     p + " .crp-xlab i.first{transform:none}",
     p + " .crp-xlab i.last{transform:translateX(-100%)}",
 
-    p + " .crp-sechead{margin-top:0.25em;font-size:0.8395em;font-weight:700}",
-    p + " .crp-alarmnote{flex:0 0 auto;margin-top:0;padding:0.375em 0.625em;border-radius:0.4375em;",
-    "background:#fff6e8;border-left:0.1875em solid " + COL.orange + ";font-size:0.8395em;color:" + COL.orange + ";line-height:1.45}",
-    p + " .crp-seg{position:relative;margin-top:0.25em;background:" + COL.segbg + ";border-radius:0.4375em;padding:0.375em 0.625em 0.375em 0.8125em}",
-    p + " .crp-seg .acc{position:absolute;left:0;top:0;bottom:0;width:0.1875em;border-radius:0.4375em 0 0 0.4375em}",
+    p + " .crp-sechead{margin-top:0.375em;font-size:0.8395em;font-weight:700;color:var(--cr-ink)}",
+    p + " .crp-alarmnote{flex:0 0 auto;margin-top:0;padding:0.375em 0.625em;border-radius:var(--cr-r2);",
+    "background:#fdf3e6;border-left:0.1875em solid var(--cr-warn);font-size:0.8395em;color:var(--cr-warn);line-height:1.45}",
+    /* 时段行：色条按 core.rateLevel() 的档位取色，与柱体同一张表（原来走 rainTone，
+       与柱体阈值不同，同一场雨在图上和在时段行里颜色对不上） */
+    p + " .crp-seg{position:relative;margin-top:0.25em;background:var(--cr-fill);border-radius:var(--cr-r2);",
+    "padding:0.4375em 0.6875em 0.4375em 0.875em}",
+    p + " .crp-seg .acc{position:absolute;left:0;top:0;bottom:0;width:0.1875em;border-radius:var(--cr-r2) 0 0 var(--cr-r2)}",
     p + " .crp-seg .r1{display:flex;align-items:baseline;gap:0.5em}",
     p + " .crp-seg .t1{font-size:0.8395em;font-weight:700;white-space:nowrap}",
-    p + " .crp-seg .past{font-size:0.8395em;font-weight:700;color:" + COL.txt3 + "}",
-    p + " .crp-seg .thunder{font-size:0.8395em;font-weight:700;color:" + COL.red + "}",
-    p + " .crp-seg .dur{font-size:0.8395em;color:" + COL.txt2 + "}",
-    p + " .crp-seg .p1{margin-left:auto;font-size:0.8395em;font-weight:700;white-space:nowrap}",
+    p + " .crp-seg .past{font-size:0.8395em;font-weight:700;color:var(--cr-ink3)}",
+    p + " .crp-seg .thunder{font-size:0.8395em;font-weight:700;color:var(--cr-bad)}",
+    p + " .crp-seg .dur{font-size:0.8395em;color:var(--cr-ink2)}",
+    /* 概率是第二层信息：弱化成次要色，只有数值加粗；雨量才是这一行的主角 */
+    p + " .crp-seg .p1{margin-left:auto;font-size:0.8395em;color:var(--cr-ink2);white-space:nowrap}",
+    p + " .crp-seg .p1 b{font-weight:700;color:var(--cr-ink)}",
     p + " .crp-seg .r2{display:flex;align-items:baseline;gap:0.5em;margin-top:0.0625em}",
-    p + " .crp-seg .t2{font-size:0.8395em;color:" + COL.txt2 + "}",
+    p + " .crp-seg .t2{font-size:0.8395em;color:var(--cr-ink2)}",
     p + " .crp-seg .p2{margin-left:auto;font-size:0.8395em;font-weight:700;white-space:nowrap}",
-    p + " .crp-none{margin-top:0.375em;background:" + COL.segbg + ";border-radius:0.4375em;padding:0.5em 0.625em;font-size:0.8395em;color:" + COL.txt2 + "}",
+    p + " .crp-none{margin-top:0.375em;background:var(--cr-fill);border-radius:var(--cr-r2);padding:0.5em 0.6875em;font-size:0.8395em;color:var(--cr-ink2)}",
 
     /* 另一日摘要条（方案A：单日聚焦 + 次日摘要） */
-    p + " .crp-strip{display:flex;align-items:center;gap:0.6875em;background:" + COL.card + ";",
-    "border-radius:0.875em;padding:0.25em 0.8125em;flex:0 0 auto;box-shadow:0 1px 2px rgba(20,50,90,.05),0 4px 12px rgba(20,50,90,.06)}",
-    p + " .crp-strip .sl{flex:0 0 auto;min-width:3em}",
-    p + " .crp-strip .sl b{display:block;font-size:0.8395em;font-weight:700;color:" + COL.txt + "}",
-    p + " .crp-strip .sl span{display:block;font-size:0.7407em;color:" + COL.txt3 + ";margin-top:0.0625em;white-space:nowrap}",
-    p + " .crp-strip .sm{flex:0 0 auto;width:3.5em;height:1.75em;position:relative;display:flex;align-items:flex-end;gap:0.0625em}",
+    p + " .crp-strip{display:flex;align-items:center;gap:0.75em;background:var(--cr-card);",
+    "border-radius:var(--cr-r);padding:0.375em 0.875em;flex:0 0 auto;box-shadow:var(--cr-shadow)}",
+    p + " .crp-strip .sl{flex:0 0 auto;min-width:3.25em}",
+    p + " .crp-strip .sl b{display:block;font-size:0.8395em;font-weight:700;color:var(--cr-ink)}",
+    p + " .crp-strip .sl span{display:block;font-size:0.7407em;color:var(--cr-ink3);margin-top:0.0625em;white-space:nowrap}",
+    /* 迷你柱放大到能看出形状：原来 3.5em×1.75em 几乎读不出是哪几个小时 */
+    p + " .crp-strip .sm{flex:0 0 auto;width:4.5em;height:2em;position:relative;display:flex;align-items:flex-end;gap:0.0625em}",
     p + " .crp-strip .sm i.bar{flex:1 1 0;border-radius:0.09em;display:block}",
-    p + " .crp-strip .sm i.now{position:absolute;top:0;bottom:0;width:0.0625em;background:" + COL.blue + ";opacity:.55}",
+    p + " .crp-strip .sm i.now{position:absolute;top:0;bottom:0;width:0.0625em;background:var(--cr-blue);opacity:.45}",
     p + " .crp-strip .st{flex:1 1 auto;min-width:0}",
-    p + " .crp-strip .st b{display:block;font-size:0.8395em;font-weight:700;color:" + COL.txt + ";line-height:1.25}",
-    p + " .crp-strip .sb{flex:0 0 auto;border:0.0625em solid " + COL.blue + ";color:" + COL.blue + ";background:#fff;",
+    /* 结论两句以内、允许自然折行：原来 287px 装 17px×20 字必折行并出现「小雨」孤字，
+       放宽到两行高度并压紧行高，宁可两行整齐也不要一行 + 孤字 */
+    p + " .crp-strip .st b{display:block;font-size:0.8395em;font-weight:700;color:var(--cr-ink);line-height:1.3;",
+    "text-wrap:balance}",
+    p + " .crp-strip .sb{flex:0 0 auto;border:0.0625em solid var(--cr-blue);color:var(--cr-blue);background:#fff;",
     "border-radius:62.4375em;min-height:3.451em;padding:0.375em 1em;font-family:inherit;font-size:0.8395em;font-weight:700;cursor:pointer;white-space:nowrap}",
     p + " .crp-strip .sb:active{transform:scale(.98)}",
 
     /* 气象预警区 */
     /* 正文容器 .crp-body 已用 flex gap 排间距，这里再给 margin-top 会算两遍
        （实测带预警时白白多占 13.9px，绘图区被压到 132px） */
-    p + " .crp-alarm{position:relative;border-radius:0.6875em;padding:0.625em 0.8125em 0.625em 0.9375em;margin-top:0;background:#fff}",
-    p + " .crp-alarm .acc{position:absolute;left:0;top:0;bottom:0;width:0.25em;border-radius:0.6875em 0 0 0.6875em}",
-    p + " .crp-alarm .ah{display:flex;align-items:center;gap:0.5em}",
+    p + " .crp-alarm{position:relative;border-radius:var(--cr-r);padding:0.6875em 0.875em 0.6875em 1em;margin-top:0;",
+    "background:#fff;box-shadow:var(--cr-shadow)}",
+    p + " .crp-alarm .acc{position:absolute;left:0;top:0;bottom:0;width:0.25em;border-radius:var(--cr-r) 0 0 var(--cr-r)}",
+    p + " .crp-alarm .ah{display:flex;align-items:center;flex-wrap:wrap;gap:0.25em 0.5em}",
     p + " .crp-alarm .lv{border-radius:62.4375em;padding:0.125em 0.5625em;font-size:0.8395em;font-weight:700;white-space:nowrap}",
-    p + " .crp-alarm .sig{font-size:0.8395em;font-weight:700;color:" + COL.txt + "}",
-    p + " .crp-alarm .tm{margin-left:auto;font-size:0.8395em;color:" + COL.txt3 + ";white-space:nowrap}",
-    p + " .crp-alarm .ab{font-size:0.8395em;color:" + COL.txt2 + ";line-height:1.55;margin-top:0.3125em}",
-    p + " .crp-alarm .src{font-size:0.8395em;color:" + COL.txt3 + ";margin-top:0.3125em}",
+    /* 预警名称提到 L3：原来与正文同为 17px，风险提示的标题读起来像附注 */
+    p + " .crp-alarm .sig{font-size:1.037em;font-weight:700;color:var(--cr-ink);line-height:1.3}",
+    p + " .crp-alarm .tm{margin-left:auto;font-size:0.8395em;color:var(--cr-ink3);white-space:nowrap}",
+    p + " .crp-alarm .ab{font-size:0.8395em;color:var(--cr-ink2);line-height:1.55;margin-top:0.375em}",
+    p + " .crp-alarm .src{font-size:0.7407em;color:var(--cr-ink3);margin-top:0.375em}",
 
     /* 页脚 */
-    p + " .crp-foot{position:relative;flex:0 0 auto;border-top:0.0625em solid " + COL.line + ";",
-    "padding:0.0625em " + PAD + "px 0.125em;background:" + COL.bg + "}",
+    p + " .crp-foot{position:relative;flex:0 0 auto;border-top:0.0625em solid var(--cr-line);",
+    "padding:0.3125em " + PAD + "px 0.375em;background:var(--cr-bg)}",
     /* 已删除：页脚图例独立成行，已并入页脚折叠 .crp-footmore（柱高 / 空心柱 两行） */
     /* 免责声明与署名是红线，nowrap 保证不截断；实测 607px 里放得下 */
-    p + " .crp-credit{display:flex;align-items:center;flex-wrap:nowrap;font-size:0.7407em;color:" + COL.txt3 + ";margin-top:0;line-height:1.25}",
+    p + " .crp-credit{display:flex;align-items:center;flex-wrap:wrap;row-gap:0.0625em;font-size:0.7407em;color:var(--cr-ink3);margin-top:0;line-height:1.3}",
     p + " .crp-credit>span," + p + " .crp-credit>b{white-space:nowrap}",
-    p + " .crp-credit b{font-weight:700;color:" + COL.txt2 + "}",
-    p + " .crp-credit .sep{margin:0 0.5em;color:" + COL.line2 + "}",
-    p + " .crp-credit .author{color:" + COL.txt3 + "}",
+    p + " .crp-credit b{font-weight:700;color:var(--cr-ink2)}",
+    p + " .crp-credit .sep{margin:0 0.4375em;color:var(--cr-line2)}",
+    p + " .crp-credit .author{color:var(--cr-ink3)}",
     /* 页脚行动行：左边倒计时，右边「关于此插件」+「关闭」（关闭是唯一主动作） */
     p + " .crp-actions{display:flex;flex-wrap:wrap;align-items:center;gap:0.375em;margin-top:0.125em}",
     p + " .crp-auto{margin-right:auto;font-size:0.8395em;color:" + COL.txt3 + ";",
@@ -436,11 +526,14 @@ function panelCssRaw(): string {
     p + " .crp-errbox{margin:auto 0;padding:1.25em 1em;text-align:center}",
     /* 取数失败面板也只用这五级：.et 走 L2、.ed 和重试按钮走 L4 */
     p + " .crp-errbox .et{font-size:1.2346em;font-weight:700;color:" + COL.orange + "}",
-    p + " .crp-errbox .ed{margin-top:0.5em;font-size:0.8395em;color:" + COL.txt2 + ";line-height:1.6}",
+    p + " .crp-errbox .ed{margin-top:0.5em;font-size:0.8395em;color:var(--cr-ink2);line-height:1.6}",
     p + " .crp-errbox .crp-retry{margin-top:1em;min-height:3.451em;padding:0.375em 1.5em;border:0;border-radius:62.4375em;",
     "background:" + COL.blue + ";color:#fff;font-family:inherit;font-size:0.8395em;font-weight:700;cursor:pointer}",
     p + " .crp-errbox .crp-retry:active{transform:scale(.98)}",
-    p + " .crp-errbox .crp-close{margin-top:1em;min-height:3.451em}",
+    /* 两个按钮并排会粘成一体：重试是主动作（实心），关闭退成描边次要按钮；
+       margin-top 是给两个按钮之间留缝，原来两个都是实心蓝、间距为 0 */
+    p + " .crp-errbox .crp-close{margin-top:1em;margin-left:0.625em;min-height:3.451em;",
+    "background:#fff;color:" + COL.blue + ";border:0.0625em solid " + COL.blue + ";box-shadow:none}",
     "#cr-info .disclaimer{background:#fff6e8;border-left:0.25em solid " + COL.orange + ";border-radius:0.4375em;padding:0.6875em 0.8125em;margin-bottom:0.25em}",
     /* 署名固定漂在弹层底部（不随正文滚动），模仿主程序 py 版的页脚 */
     "#cr-info .credit{flex:0 0 auto;padding:0.875em 1.375em 1em;border-top:0.0625em solid #e6ecf3;",
@@ -496,22 +589,27 @@ function chartMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
     if (v > mx) { mx = v; peakIdx = i; }
   });
   const nowPct = (nowH / 24) * 100;
+  const isToday = day.label === "今日";
 
-  /* 在校时段底带。标签在三种情况下不画：柱顶压着它、与「现在」胶囊会撞、带宽太窄 */
+  /* 在校时段底带：标签写在带内左上角（不是居中），所以不需要「离现在太近就隐藏」这条规则，
+     也就不会留下一条没有文字的灰带。带宽太窄放不下 4 个字时才不写。 */
   const bands = sh.map(function (ab) {
     const a = ab[0], b = ab[1];
     const left = (a / 24) * 100, width = ((b - a) / 24) * 100;
     const lbl = a < 12 ? "上午在校" : a < 18 ? "下午在校" : "晚自习";
-    const mid = left + width / 2;
-    const onPeak = peakIdx >= 0 && peakIdx >= a && peakIdx < b;
-    /* 12% = 「现在」胶囊与时段标签在 521px 绘图区里互不相碰的最小中心距 */
-    const hitNow = day.label === "今日" && Math.abs(mid - nowPct) < 12;
-    const narrow = width < 9;
+    /* 4 个字 ≈ 9% 宽（15px 字 × 4 / 521px 绘图区），留一点余量取 10% */
+    const narrow = width < 10;
+    /* 今日的「现在」竖线会从带内穿过：标签默认贴带子左沿，撞线时整块挪到线的右侧，
+       否则竖线会切掉标签的半个字（实测「上午在校」被切掉半个「校」） */
+    let labLeft = left + 1;
+    if (isToday && nowPct > left && nowPct < left + 12) labLeft = nowPct + 0.8;
     return `
       <i class="crp-band" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%"></i>
-      ${onPeak || hitNow || narrow ? "" : `<b class="crp-bandlbl" style="left:${mid.toFixed(2)}%">${lbl}</b>`}`;
+      ${narrow ? "" : `<b class="crp-bandlbl" style="left:${labLeft.toFixed(2)}%">${lbl}</b>`}`;
   }).join("");
 
+  /* 纵轴只保留两条参考线（50% / 100%），底边 0 由基线表达；
+     刻度文字带单位，和标题里的「毫米」呼应 */
   const grid = [50, 100].map(function (pct) {
     return `
       <i class="crp-grid" style="bottom:${pct}%"></i>
@@ -522,14 +620,16 @@ function chartMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
     return `<i class="crp-vline" style="left:${((h / 24) * 100).toFixed(2)}%"></i>`;
   }).join("");
 
-  /* 有雨量画实心柱；只有概率（可能飘点雨但测不出量）画空心柱；其余留一条细底 */
+  /* 柱色按 core.rateLevel() 的档位给（不改档位、不改柱高、不改单位）：
+     原来走 rainColor()，它的阈值与时段行的 rainTone() 不是同一套，
+     同一场雨在图上和在时段行里颜色对不上。 */
   const cols = day.slots.map(function (s) {
     const mm = s ? (s.prcp || 0) : 0;
     const prob = s ? (s.prob || 0) : 0;
     let bar;
     if (mm >= 0.05) {
       const pct = Math.min(100, (mm / amax) * 100);
-      bar = `<i class="crp-bar" style="height:${Math.max(2, pct).toFixed(1)}%;background:${C.rainColor(mm)}"></i>`;
+      bar = `<i class="crp-bar" style="height:${Math.max(2, pct).toFixed(1)}%;background:${rainInk(C.rateLevel(mm))}"></i>`;
     } else if (prob >= 40) {
       bar = `<i class="crp-bar stub"></i>`;
     } else {
@@ -538,22 +638,52 @@ function chartMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
     return `<div class="crp-col">${bar}</div>`;
   }).join("");
 
+  /* 峰值标签写「时间 + 数值」：原来只挂一个数，学生看不出是哪一小时。
+     位置逻辑不变（柱顶上方；柱高超过 88% 才内嵌），只是内容多了时刻。 */
   let peakMark = "";
   if (peakIdx >= 0 && mx >= 0.05) {
     const pct = Math.min(100, (mx / amax) * 100);
     const left = ((peakIdx + 0.5) / 24) * 100;
-    /* 标签一律放柱顶上方（白底深字），只有柱子顶到坐标区顶端（>88%）才内嵌，否则会溢出绘图区 */
     const high = pct > 88;
-    const labBottom = high ? `calc(${pct.toFixed(1)}% - 1.15em)` : `calc(${pct.toFixed(1)}% + 0.1875em)`;
+    const labBottom = high ? `calc(${pct.toFixed(1)}% - 1.25em)` : `calc(${pct.toFixed(1)}% + 0.1875em)`;
     /* 峰值落在最左/最右一列时，居中的标签会溢出绘图区，改成单侧对齐 */
-    const edge = left < 9 ? " l" : (left > 91 ? " r" : "");
-    peakMark = `<span class="crp-peak${high ? " in" : ""}${edge}" style="left:${left.toFixed(2)}%;bottom:${labBottom}">${esc(C.fmtMm(mx))}</span>`;
+    let edge = left < 14 ? " l" : (left > 86 ? " r" : "");
+    let leftPos = left;
+    /* 今日还要避开两样东西：
+       ① 「现在」竖线——标签白底会把竖线切断一截（实测相交 56px²）；
+       ② 在校时段的文字标签——峰值落在 7~22 点时标签会盖住「上午在校 / 下午在校 / 晚自习」。
+       做法：标签整体上移一行到绘图区顶端之外（绘图区上方已留 0.625em + nowrow 1.375em），
+       用 top 定位而不是 bottom；撞「现在」线时再横向挪到线的一侧。 */
+    const PEAK_HALF = 11.5;
+    let collideBand = false;
+    for (const ab of sh) {
+      if (left > (ab[0] / 24) * 100 - PEAK_HALF && left < (ab[1] / 24) * 100 + PEAK_HALF) { collideBand = true; break; }
+    }
+    if (isToday && Math.abs(left - nowPct) < PEAK_HALF + 0.6) {
+      const toRight = left >= nowPct;
+      const rightOk = (100 - nowPct) >= PEAK_HALF * 2 + 1, leftOk = nowPct >= PEAK_HALF * 2 + 1;
+      if ((toRight && rightOk) || (!toRight && !leftOk && rightOk)) {
+        edge = " l"; leftPos = nowPct + 0.8;
+      } else if (leftOk) {
+        edge = " r"; leftPos = nowPct - 0.8;
+      }
+    }
+    const hourTxt = String(peakIdx).padStart(2, "0") + ":00";
+    /* 撞时段标签时挂到绘图区上沿之外；否则贴着柱顶。两条路径都不会遮住柱子本身 */
+    const pos = collideBand
+      ? `top:-1.4375em`
+      : `bottom:${labBottom}`;
+    peakMark = `<span class="crp-peak${edge}" style="left:${leftPos.toFixed(2)}%;${pos}">` +
+      `${hourTxt} 峰值 ${esc(C.fmtMm(mx))}</span>`;
   }
 
-  const isToday = day.label === "今日";
-  const nowMark = isToday
-    ? `<i class="crp-nowline" style="left:${nowPct.toFixed(2)}%"></i>
-       <span class="crp-nowpill" style="left:${nowPct.toFixed(2)}%">现在</span>`
+  /* 「现在」胶囊独占一行（.crp-nowrow），竖线只在绘图区里、不再压到标签行上 */
+  const nowEdge = nowPct < 6 ? " l" : (nowPct > 94 ? " r" : "");
+  const nowRow = isToday
+    ? `<div class="crp-nowrow"><span class="crp-nowpill${nowEdge}" style="left:${nowPct.toFixed(2)}%">现在</span></div>`
+    : "";
+  const nowLine = isToday
+    ? `<i class="crp-nowline" style="left:${nowPct.toFixed(2)}%"></i>`
     : "";
 
   const xlab = [[0, "00", "first"], [6, "06", ""], [12, "12", ""], [18, "18", ""], [24, "24", "last"]]
@@ -561,9 +691,17 @@ function chartMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
       return `<i class="${r[2]}" style="left:${((r[0] / 24) * 100).toFixed(2)}%">${r[1]}</i>`;
     }).join("");
 
-  const chead = `<div class="crp-chead"><div class="ct">24 小时降水量</div></div>`;
+  /* 标题写清单位；颜色说明只在当天确实有雨时出现，无雨日图表整块退化，不留误导。
+     柱色本身已经分档，这里只说明「颜色 = 雨强档位」，不逐档列色块——
+     逐档列要占一整行，在 653px 面板里会把标题行撑成两行。 */
+  const hasRain = day.slots.some(function (s) { return (s ? (s.prcp || 0) : 0) >= 0.05; });
+  const legend = hasRain
+    ? `<div class="crp-legend"><span>柱色越深 = 雨越大</span></div>`
+    : "";
+  const chead = `<div class="crp-chead"><div class="ct">24 小时降水量</div>` +
+    `<div class="cu">每小时毫米</div>${legend}</div>`;
 
-  /* 一键雨都没有时，24 根空柱 + 坐标轴比没有图更让人困惑，改成一行说明 */
+  /* 一滴雨都没有时，24 根空柱 + 坐标轴比没有图更让人困惑，改成一行说明 */
   const dz = day.drizzle || ({} as Drizzle);
   const noRain = !(day.segments && day.segments.length) && !dz.count && !(day.total_mm > 0);
   if (noRain) {
@@ -575,11 +713,12 @@ function chartMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
 
   return `
     <div class="crp-chart">${chead}
-      <div class="crp-bandrow">${bands}</div>
+      ${nowRow}
       <div class="crp-plot">
-        ${grid}${vlines}<i class="crp-base"></i>
+        ${bands}${grid}${vlines}<i class="crp-base"></i>
+        ${nowLine}
         <div class="crp-cols">${cols}</div>
-        ${peakMark}${nowMark}
+        ${peakMark}
       </div>
       <div class="crp-xlab">${xlab}</div>
     </div>`;
@@ -593,8 +732,8 @@ function miniChart(day: Day, nowH: number): string {
     const mm = s ? (s.prcp || 0) : 0;
     const pct = amax > 0 ? Math.min(100, (mm / amax) * 100) : 0;
     bars += mm >= 0.05
-      ? `<i class="bar" style="height:${Math.max(4, pct).toFixed(1)}%;background:${C.rainColor(mm)}"></i>`
-      : `<i class="bar" style="height:0.125em;background:${COL.line}"></i>`;
+      ? `<i class="bar" style="height:${Math.max(4, pct).toFixed(1)}%;background:${rainInk(C.rateLevel(mm))}"></i>`
+      : `<i class="bar" style="height:0.125em;background:${COL.line2}"></i>`;
   });
   return `${bars}<i class="now" style="left:${((nowH / 24) * 100).toFixed(2)}%"></i>`;
 }
@@ -636,11 +775,14 @@ function cardMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
   /* 胶囊的色档与「雨的大小」都取「还没结束的那一场」，与浮动按钮同一套选段逻辑；
      全过去了才退回第一段。 */
   const seg0 = W.pickUpcomingSeg(day, nowH) || day.segments[0] || null;
-  const dayRate = seg0 ? (seg0.max_rate || 0) : 0;
-  const chipBg = dayRate >= 8 ? "#fdeeee" : (dayRate >= 2.5 ? "#fff5e9" : "#eef5fd");
-  /* 胶囊用同档深字 + 同档浅色描边：白卡与浅色底只有 1.08:1，边界全靠描边撑（WCAG 对比度见 docs/03） */
-  const chipInk = dayRate >= 8 ? COL.red : (dayRate >= 2.5 ? COL.orange : COL.blue);
-  const chipEdge = BANNER_BG[chipInk] || COL.line;
+  /* 胶囊色档跟着这场雨的小时雨强档位走（core.rateLevel），与柱体、时段色条同一张表。
+     原来按 2.5 / 8 两个自定阈值给橙 / 红，与 core 的分级不是一回事。 */
+  const chipLevel = seg0 ? seg0.level : "无明显降水";
+  /* 没有成段雨时胶囊仍要读得清：不能用「无明显降水」的浅灰，那会让全天雨量这个关键数字
+     看起来像被禁用。改用中性深字 + 浅灰底。 */
+  const chipInk = seg0 ? rainText(chipLevel) : COL.txt2;
+  const chipBg = seg0 ? rainSoft(chipLevel) : COL.segbg;
+  const chipEdge = seg0 ? rainInk(chipLevel) : COL.line2;
 
   const rainDesc = seg0 ? C.levelFeel(seg0.level)
     : ((day.drizzle && day.drizzle.count) ? "零星小雨（地皮刚湿）" : "基本不下雨");
@@ -672,7 +814,8 @@ function cardMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
       const f = C.segFocus(s);
       const narrowed = f[0] !== s.start || f[1] !== s.end;
       const focusTxt = C.segTimeText({ start: f[0], end: f[1] });
-      const col = C.rainTone(s)[1];
+      /* 色条与柱体同一张表：按这一场的小时雨强档位取色 */
+      const col = rainInk(s.level);
       const past = day.label === "今日" && s.end <= nowH;
       const durTxt = narrowed ? ("最集中 " + (f[1] - f[0]) + " 小时") : ("共 " + s.hours + " 小时");
       const subTxt = narrowed
@@ -686,15 +829,17 @@ function cardMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
             ${past ? `<span class="past">已过去</span>` : ""}
             ${s.thunder ? `<span class="thunder">⚡ 可能打雷</span>` : ""}
             <span class="dur">${esc(durTxt)}</span>
-            <span class="p1">下雨概率 ${s.peak}%</span>
+            <span class="p1">下雨概率 <b>${s.peak}%</b></span>
           </div>
           ${subTxt ? `<div class="r2"><span class="t2">${esc(subTxt)}</span></div>` : ""}
         </div>`;
     }).join("");
   } else {
+    /* 胶囊写的是「全天」，这里写的是「其中毛毛雨」——两个数口径不同，必须各自带限定语，
+       否则同一张卡上出现 0.5 / 0.4 两个「今天的雨量」，学生没法判断哪个才是今天下多少。 */
     const dz = day.drizzle || ({} as Drizzle);
     segHtml = `<div class="crp-none">${esc(dz.count
-      ? ("没有正式下雨时段，但 " + dz.count + " 个小时可能飘毛毛雨 · 累计 " + C.fmtMm(dz.total))
+      ? ("没有正式下雨时段，但 " + dz.count + " 个小时可能飘毛毛雨 · 其中毛毛雨累计 " + C.fmtMm(dz.total))
       : "没有下雨时段")}</div>`;
   }
 
@@ -840,11 +985,18 @@ function dataNoteMarkup(data?: PanelData): string {
   const mLabel = modelLabel(data.model);
   const tip = data.sourceUrl ? `本次请求：${String(data.sourceUrl)}` : "";
   const hasAlarm = (data.alarm && data.alarm.length) || data.alarmNote;
+  /* 颜色说明按实际用到的色值写，与柱体同一张表（core.rateLevel 的档位） */
+  const toneTxt = LEGEND_LEVELS.map(function (lv) {
+    return `${lv} ${rainInk(lv)}`;
+  }).join(" / ");
   const rows = [
     `<div class="g"><span${tip ? ` title="${esc(tip)}"` : ""}>数据来源 Open-Meteo${mLabel ? ` · ${esc(mLabel)}` : ""}</span></div>`,
     `<div class="g"><span>本次请求：Open-Meteo${mLabel ? ` · ${esc(mLabel)}` : ""}${data.fetchedAt ? ` · ${esc(String(data.fetchedAt))}` : ""}${data.source ? ` · ${esc(String(data.source))}` : ""}</span></div>`,
-    `<div class="g"><span>柱高：每小时降水量（毫米），越高雨越急</span></div>`,
+    `<div class="g"><span>柱高：每小时降水量（毫米），越高雨越急；纵轴刻度是这一天的坐标上限，不是当天总量</span></div>`,
+    `<div class="g"><span>柱色：按小时雨强分档（毛毛雨 &lt;0.5 / 小雨 &lt;2.5 / 中雨 &lt;8 / 大雨 &lt;16 / 暴雨 ≥16 毫米每小时）—— ${esc(toneTxt)}</span></div>`,
     `<div class="g"><span>空心柱：可能飘点雨但测不出雨量</span></div>`,
+    `<div class="g"><span>峰值标签：这一天雨量最大的那一小时（时刻 + 毫米数）</span></div>`,
+    `<div class="g"><span>「现在」蓝线只标当前时刻，不代表雨量大小</span></div>`,
     hasAlarm ? `<div class="g"><span>气象预警：转自中国气象局公开发布，可能有延迟</span></div>` : "",
     `<div class="g"><span>数据状态：${esc(data.health.label)}</span></div>`,
   ];
