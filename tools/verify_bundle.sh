@@ -35,6 +35,14 @@ for f in lib/*.js; do
   [ -f "${f%.js}.ts" ] || { echo "ERROR: $f 没有 TypeScript 源"; exit 1; }
 done
 echo "lib/ 全部由 .ts 编译而来"
+echo "== 密钥扫描（仓库公开，必须为空）=="
+if git -C "$PKG" rev-parse --git-dir >/dev/null 2>&1 && \
+   git -C "$PKG" grep -nE "ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----" -- . \
+     ":!package-lock.json" 2>/dev/null; then
+  echo "ERROR: 疑似密钥/私钥，禁止推送"; exit 1
+else
+  echo "未发现疑似密钥"
+fi
 echo "== 页面红线 =="
 if grep -n 'id="crp-x"' lib/ui.ts; then echo "ERROR: 顶部 ✕ 未删干净"; exit 1; else echo "顶部 ✕ 已删"; fi
 if grep -n 'panelScale\|applyScale' main.ts; then echo "ERROR: 死代码仍在"; exit 1; else echo "panelScale/applyScale 已清"; fi

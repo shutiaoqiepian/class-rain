@@ -230,7 +230,26 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
   算法 47 组输出 18,814 字节完全一致（等价于"算法没动"）。
 - **自检 79 项 + 回归 22 项全绿**。
 
-## 16. 未完成 / 等待中
+## 16. 版本库与远程
+
+| 项 | 值 |
+|---|---|
+| 仓库 | https://github.com/shutiaoqiepian/class-rain （**PUBLIC**，默认分支 `main`） |
+| 凭据 | 已用 `gh auth setup-git` 配好 HTTPS 凭据助手，`git push` 不再询问；换机器要重做一次 |
+| 入库范围 | 源码 `.ts`、编译产物 `main.js` + `lib/*.js`、文档、`plugin.config.json` |
+| 不入库 | `dist/`（编译中间产物，见 `.gitignore`）、`node_modules/`、日志与编辑器杂项 |
+| 提交规范 | `chore|refactor|docs|fix|test: 一句话中文说明`，正文写清「为什么」与影响面 |
+| 日常流程 | 改 `.ts` → 编译 → 跑两套自检 → `git commit` → `git push` |
+
+**改完必做**：`node selfcheck.js`（79 项）、`node tools/selfcheck-regressions.js`（22 项）、
+交付前 `bash tools/verify_bundle.sh`（编译一致性 + 合规 + 语言 + 密钥扫描 + 页面红线）。
+
+**仓库是公开的**：提交前确认没有 token / 密钥 / 私人凭据混进去（`verify_bundle.sh` 已加密钥扫描，
+但新出现的平台前缀仍要靠人看一眼）。
+
+---
+
+## 17. 未完成 / 等待中
 
 | 事项 | 卡在哪 | 谁推进 |
 |---|---|---|
@@ -240,7 +259,7 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
 | 服务端 API + 访问 Key 接入 | 规范未定；按答复**不得自行假设协议** | 开发者定规范后我接 |
 | 历史样本与准确率统计 | 归我方服务端负责，不在插件里做 | 同上 |
 
-## 17. 已知风险
+## 18. 已知风险
 
 - **缓存/历史不再落盘到本地**：宿主不提供本地持久化例外，长期数据交服务端后才有准确率统计。
 - **`staleHours=6` 的快照**：超过 6 小时会判过期，界面显示橙色「缓存已过期」，不会冒充实时。
