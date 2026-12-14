@@ -1,45 +1,117 @@
-> **这份文件的正文是公告栏开发者 2026-12-13 交接时写的整改要求原文，按约定一字不动地保留。**
-> 下面「现状对照」与「当前状态」两节是技术负责人补记，**不属于开发者原文**；
-> 正文从「# Handoff：交接信息」开始，未做任何增删改写。
-> 完整证据见 [`docs/06-已知问题与待办.md`](docs/06-已知问题与待办.md)「第五轮」、
-> [`docs/ACCEPTANCE-INDEX.md`](docs/ACCEPTANCE-INDEX.md)、[`AGENTS.md`](AGENTS.md) 第三部分。
+# 交接说明 —— 技术负责人 → 公告栏方（yt437700）
 
-## 现状对照（2026-12-13 第五轮收口后复核）
+> 这份文件分两部分：**上面是技术负责人写给公告栏方的交接说明**（详细列明改动），
+> 下面从「# Handoff：交接信息」起是你 2026-12-13 写的整改要求原文，**一字未动**。
+> 说明依据：仓库最开始的提交（初始提交 + 你补的类型标注）与 2026-12-13 全部工作记录（13 笔提交）。
 
-| 原文要求 | 当前状态 | 证据 |
-|---|---|---|
-| 注释降低理解成本，不写 AI 论文 | ✅ 已清理 | `lib/ui.ts` 1044 行，注释只解释「为什么」与边界条件 |
-| 移除 `alarm.js` 的 DNS 解析 | ✅ 保持 | `lib/alarm.ts` 全文 0 处 `dns`；运行时只 `require("https")` |
-| 移除所有 `// @ts-nocheck` | ✅ 保持 | 源码与编译产物 0 处 `@ts-nocheck` / `@ts-ignore` / `as unknown as`（仅文档里作为反例提及）；`tsc` 退出码 0 |
-| `requestText` 收回 `fetchText` | ✅ 保持 | `lib/alarm.ts` 0 处 `requestText` |
-| `alarm.js` logger 改合规方式 | ✅ 保持 | 运行时 0 处 `require("console")`；日志走 `annoRef.logger` |
-| 禁止直接使用 `fs` 等文件系统接口 | ✅ 已整改 | 运行时（`main.js` + `lib/*.js`）零原生 IO，16 个禁用模块含 `node:` 前缀写法全扫；持久化只走 `anno.storage` |
-| 禁止绕过（原生模块 / 第三方依赖 / 间接封装） | ✅ | 零 npm 依赖；另禁动态 `require`、`process` / `__dirname` / `eval` |
-| 全 TS，不要为方便用 JS | ✅ 已整改 | `lib/` 8 个模块 + `globals.d.ts` 全为 `.ts`，`lib/*.js` 均为编译产物 |
-| 下一步：删除内联 svg | ✅ 已执行 | 运行时 0 处 `<svg>`；图标改为 `<i class="bi bi-xxx">`，由公告页自带 bootstrap-icons 字体渲染（已取证公告页 CSS 含该 `@font-face`，字体 cmap 覆盖本插件全部 11 个码位） |
-| 「数据来源与图表说明」收进「关于此插件」 | ✅ 已完成 | 该节现为 info 弹层第五节（`lib/ui.ts`），页脚折叠区已删 |
-| UI 可维护性：注释质量 / 多行 HTML 用模板字符串 / 不改视觉 | ✅ 已完成 | 多行 HTML 已全部改为模板字符串（约 69 个），**HTML 拼接 0 处**；`barCss()` 窄屏媒体查询里剩 3 行 CSS 字符串拼接（不是 HTML）。改前/改后结构 token 逐一相同、逐像素 0 差异 |
-| 人工修改保护（不得撤销 / 不得重新引入已删代码） | ✅ | 上述人工改动一处未撤销；`core` / `wording` 的 git blob 哈希与 HEAD 逐一相同 |
+## 一、这个插件是什么
 
-## 当前状态
+海口四中电子公告栏右上角的**降水预报插件** class-rain：一个浮动按钮 + 竖版详情面板，
+插件自己取数、自己算、自己画，公告页里不跑任何脚本。跑在 Electron **主进程**，CommonJS，零 npm 依赖。
 
-插件版本 **2.2.0**，本次交付提交 **`dbe7503`**（分支 `main`）。
+---
+
+## 二、起点：你交给我时的样子（初始提交）
+
+| 项 | 初始提交时（2.1.1） |
+|---|---|
+| 语言 | lib/ 7 个 .js（alarm / core / history / net / obs / ui / wording），只有 main.ts 是 TS（715 行） |
+| 文件系统 | 违规：降水/预警缓存写 ~/.class_rain_forecast_*.json，配置用 fs 读 |
+| 网络 | 两条通路：HTTPS 直连 + 公共 DNS 解析后 IP 直连 |
+| 图标 | lib/ui.js 内联 14 个 bootstrap-icons 的 path 数据（内联 SVG） |
+| 历史/评分 | lib/history.js（预报历史）、lib/obs.js（观测回填）、tools/accuracy_report.js（准确率评分）三件套 |
+| 配置 | 写死在 main.ts 的 DEFAULTS 里 |
+| 类型检查 | main.ts 已由你（2287d0b）去掉 @ts-nocheck 并加类型标注；但 lib/ 仍是 .js，不在 tsc 编译范围内 |
+| 自检 | selfcheck.js 70 项 |
+
+---
+
+## 三、改了什么（按你的整改要求逐条对账）
+
+### 1. 严重问题：违规使用文件系统 → 已整改（零原生 IO）
+
+- lib/ 运行时**只剩 require("https")**；fs / os / path / dns / child_process 等 16 个禁用模块（含 node: 前缀写法）全删。
+- 持久化只走 SDK 的 anno.storage（键 forecast-snapshot，6 小时过期），插件**不碰任何文件**。
+- 配置改 **JSON 模块导入**（import fileConfig = require("../plugin.config.json")），不是 fs 读。
+- **R0 三件套整体下线**：lib/history.js、lib/obs.js、tools/accuracy_report.js 已从包内删除；准确率统计按你的规划交我方服务端。
+- 公共 DNS + IP 直连通路删除，DNS/代理/证书全交系统。
+
+### 2. 严重问题：目标语言不匹配 → 已整改（全 TS）
+
+- lib/ 7 个 .js → **8 个 .ts 模块**（alarm / config / core / net / svgs / types / ui / wording）+ lib/globals.d.ts。
+- 删掉 history.js / obs.js；新增 config.ts（配置合并）、svgs.ts（图标）、types.ts（接口）、globals.d.ts（require/module/Buffer 三个真实全局的最小声明）。
+- tsc -p tsconfig.json **退出码 0**（不再是「有产物就算过」）。全仓库 0 处 @ts-nocheck / @ts-ignore / as unknown as。
+
+### 3. 下一步：删除内联 svg → 已执行
+
+- 图标改为 **&lt;i class="bi bi-xxx"&gt;**，用公告页自带的 bootstrap-icons 字体渲染。
+- 已取证：公告页 CSS 含 @font-face{font-family:bootstrap-icons}，字体 cmap 2078 个码位，本插件用到的 11 个码位全部存在。
+- lib/svgs.ts 里 30 行 path 数据整张删除，运行时 **0 处 svg**。
+
+### 4. 数据来源与图表说明 → 已收进「关于此插件」
+
+- 原来是页脚折叠条，现为「关于此插件」弹层**第五节**；页脚只剩免责声明 / 时间戳 / 署名 / 倒计时 / 关于此插件 / 关闭。
+
+### 5. UI 源码可维护性 → 已整改
+
+- 多行 HTML 全部改 ES6 模板字符串（约 69 个），**HTML 拼接 0 处**（剩 3 行是 CSS 拼接，不在此条范围）。
+- 删除开发过程记录式注释（「某日拍板」「UI-0xx」「方案 A/B」），只留「为什么这么写」。
+- 展开页视觉系统重构：排版稳定性 / 设计变量 / 图表表达（见提交 6de1b94）。
+
+### 6. 你人工验收之后，我修的 2 条 P1 订阅泄漏 + 8 条 P2/P3
+
+- **A-1**：点 ⟳ 订阅 6→9→16→…→62 泄漏 → renderPanel() 加 renderingPanel 重入锁 + rerenderWanted 补一次；复测 12 次订阅恒定 6、destroy 后归零。
+- **A-2**：面板开着刷新页面泄漏 → webview:reloaded 改 autoCloseStop() → await unmount() → mount()；复测 12 次恒定 1、destroy 后归零。
+- **C-1/C-2**：响应体加 1 MB 上限 + 硬 deadline（防异常大包拖垮主进程、慢速滴流无限挂）。
+- **C-3**：快照读加 2 秒兜底；**C-5**：openInfo() 重入守卫；**C-6**：barCss() 数值校验（拦 CSS 注入唯一通道）；**C-7**：#cr-info 补字体；**C-8**：预警 6 秒闸门 timer 清理；**C-11**：最后一个未转义插值补 esc()；**C-12**：订正过期注释。
+
+### 7. 交付门禁加固
+
+- selfcheck.js：70 → **83 项**；[8] 合规 组扫**运行时产物**（main.js + lib/*.js）而非 .ts 源，覆盖 node: 前缀、动态 require、process/__dirname/eval、require 白名单、内联 SVG。
+- tools/verify_bundle.sh：编译一致性 + 配置内容比对 + 合规 grep + 语言 + 密钥扫描 + 页面红线，支持 TSC_BIN/ANNO_DEVKIT 覆盖。
+- 新增 tools/audit-panel.js（无头 Edge 真渲染做排版/可读性审计）与 tools/preview-panel.js（真代码渲染预览 HTML/PNG）。
+
+---
+
+## 四、当前状态（2.2.0，交付提交 f79fb20）
 
 | 门禁 | 结果 |
 |---|---|
-| `tsc -p tsconfig.json` | 退出码 **0** |
-| `node selfcheck.js` | **83 / 83** |
-| `node tools/selfcheck-regressions.js` | **22 / 22** |
-| 排版审计 `tools/audit-panel.js` | **FAIL 0** |
-| 算法对拍（对 `rain_forecast.py`） | **546 项，归一化后 0 差异** |
-| `MANIFEST.md` 的 24 项 md5 | 与实际文件逐一复核，**0 项不一致** |
-| 预览产物 HTML 的插件样式 | 与运行时实算 `barCss()+panelCss()` **逐字一致**（仅末尾多一个换行） |
+| tsc -p tsconfig.json | 退出码 **0** |
+| node selfcheck.js | **83 / 83** |
+| node tools/selfcheck-regressions.js | **22 / 22** |
+| 排版审计 | **FAIL 0**（今日 PASS 18 / WARN 2，次日 PASS 20 / WARN 0） |
+| 算法对拍（对 rain_forecast.py） | **546 项，归一化后 0 差异** |
+| 算法口径 | **计算逻辑未动**：core / wording 从 JS 迁 TS 只加类型标注，47 组输出与迁移前 18,814 字节一致；对拍 rain_forecast.py 546 项归一化后 0 差异 |
+| 渲染安全 | 15 项全过；恶意输入注入后 296 个标签内 0 个 on*；CSS 注入被拦 |
 
-**仍未闭合 3 条，全部需要宿主或真机配合，插件侧无遗留：**
+---
 
-1. 真机验证（触摸、2–3 米可读性、面板排版）——需由开发者并进 `app.asar` 内置版后在一体机上复测。
-2. 服务端 API + 访问 Key 接入——规范未定；按要求**不得自行假设协议**，一行占位都没写。
-3. 开发机用套件自带 tsc 复编复核——本机无法代跑，请开发机执行 `TSC_BIN=… bash tools/verify_bundle.sh`。
+## 五、需要你做的 3 件事（插件侧已无遗留）
+
+1. **真机验证**：触摸、2–3 米可读性、面板排版 —— 需要你把源码并进 app.asar 内置版后在一体机上复测（外部同 ID 副本会被 duplicate-id 拒载）。
+2. **服务端 API + 访问 Key**：规范未定，按约定一行占位都没写 —— 你定规范后我再接。
+3. **开发机套件 tsc 复编**：本机用 5.9.3 复编通过；开发机若用旧版 5.4.5，lib/config.js / lib/svgs.js 只在 exports.fn = fn 提升位置有差异（语义相同）—— 请开发机执行 TSC_BIN=… bash tools/verify_bundle.sh 复核。
+
+---
+
+## 六、提交清单（13 笔，新→旧）
+
+```
+f79fb20 refactor: 清零 HTML 字符串拼接，把状态写进 HANDOFF 补记
+dbe7503 fix: 图标改用公告页自带字体，门禁扫运行时，收口全部验收遗留
+4b4192b docs: 新增验收取件索引，用一条短链接代替几十行贴图清单
+6de1b94 refactor: 展开页视觉系统重构（排版稳定性 / 设计变量 / 图表表达）
+5e9f4ad docs: 生成展开页预览产物（真代码渲染的 HTML + PNG）
+564ac58 refactor: 收敛第二轮现存问题（类型门禁真通过、DOM 泄漏、死代码、文档对账）
+b7090e9 docs: 把版本库与推送流程写进 AGENTS.md 和 docs/05，并给 verify_bundle.sh 加密钥扫描
+9c6e661 docs: 新增对外项目简介（截图/快速开始/结构/文档地图），并在 AGENTS.md 补入口
+e27556d docs: 同步文档与交付清单，新增 AGENTS.md 协作规范
+e050dc9 refactor: 合规整改（零原生 IO + anno.storage 持久化 + 配置 JSON 模块导入）与 lib 全量 TypeScript 迁移
+0f70842 chore: 忽略编译中间产物与编辑器杂项文件
+2287d0b refactor: add TypeScript type annotations and improve error handling   ← 你提交
+e7f7a51 初始提交                                                                  ← 你提交
+```
 
 ---
 
