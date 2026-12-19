@@ -12,17 +12,17 @@
  *   · 「关于此插件」= 四节正文（免责 / 数据来源 / 降水与雷阵雨 / 准确度）
  *     + 第五节「数据来源与图表说明」
  */
-import type { PanelData, Day, AlarmItem, Health, Drizzle, PluginConfig, CoreApi, WordingApi, AlarmApi } from "./types";
-const C = require("./core.js") as CoreApi;
-const AL = require("./alarm.js") as AlarmApi;
-const W = require("./wording.js") as WordingApi;
+import type { PanelData, Day, AlarmItem, Health, Drizzle, PluginConfig } from "./types";
+import C = require("./core");
+import AL = require("./alarm");
+import W = require("./wording");
 
 const BAR_ID = "cr-bar";
 const PANEL_ID = "cr-panel";
 /* 页脚要写明「这次用的是哪个模型」。
    缓存里存的是接口的模型 id（ecmwf_ifs025 这种），这里翻成人能读的名字，
    别把下划线 id 直接甩到公告栏上。表里没有的 id 原样显示，不吞掉信息。 */
-const MODEL_NAMES = {
+const MODEL_NAMES: Record<string, string> = {
   ecmwf_ifs025: "ECMWF IFS",
   ecmwf_ifs04: "ECMWF IFS",
   best_match: "自动择优",
@@ -31,7 +31,7 @@ const MODEL_NAMES = {
   jma_seamless: "JMA GSM",
   gem_global: "加拿大 GEM",
 };
-function modelLabel(id: string): string {
+function modelLabel(id?: string): string {
   const k = String(id || "").trim();
   if (!k) return "";
   /* 多模式融合时 model 是逗号列表，逐个翻成人能读的名字再拼接，
@@ -108,7 +108,7 @@ function rainText(level: string): string {
 /** 图例要列出的档位（与 core.rateLevel() 的产出同名，不另起名字） */
 const LEGEND_LEVELS = ["无明显降水", "毛毛雨", "小雨", "中雨", "大雨", "暴雨"];
 
-const BANNER_BG = {
+const BANNER_BG: Record<string, string> = {
   "#c43636": "#fbe9e9", "#a85000": "#fbefe2", "#2465d6": "#e8f0fc",
   "#946000": "#fbf3dc", "#117a52": "#e3f4ec",
 };
@@ -143,11 +143,11 @@ function tintFor(accent: string): string {
   }
 }
 
-/** 北京时间文本：12月03日 22:41 */
+/** 北京时间文本：12月03日 22:41（固定 UTC+8，与本机时区无关） */
 function beijingText(): string {
-  const d = new Date();
-  const p = function (n) { return String(n).padStart(2, "0"); };
-  return (d.getMonth() + 1) + "月" + p(d.getDate()) + "日 " + p(d.getHours()) + ":" + p(d.getMinutes());
+  const d = new Date(Date.now() + 8 * 3600 * 1000);
+  const p = function (n: number) { return String(n).padStart(2, "0"); };
+  return (d.getUTCMonth() + 1) + "月" + p(d.getUTCDate()) + "日 " + p(d.getUTCHours()) + ":" + p(d.getUTCMinutes());
 }
 
 function dateLabel(key: string): string {
@@ -171,11 +171,8 @@ function pxToEm(css: string): string {
 /* 动效：全 app 只用两条曲线 + 两个时长
  * --cr-ease       快起慢收 cubic-bezier(.2,.8,.25,1)：入场 / 卡片错峰
  * --cr-ease-press 按压专用 cubic-bezier(.3,.7,.4,1)：120ms，不拖手感
- * 入场 380ms；按压 120ms 不变。
- * 只用 opacity / transform → 走合成层，不触发重排与重绘（弱机友好）。
- * 依据 motion.md › Providing feedback「Aim for brevity and precision」
- *      accessibility.md › Cognitive「Tightening animation springs to reduce bounce effects」
- *      motion.md › Providing feedback「Let people cancel motion」→ 总时长 < 500ms */
+ * 入场 320ms（--cr-dur）；按压 120ms（--cr-dur-fast）；总时长 < 500ms。
+ * 只用 opacity / transform → 走合成层，不触发重排与重绘。 */
 const MOTION_CSS = [
   "#cr-panel{--cr-ease:cubic-bezier(.2,.8,.25,1);--cr-ease-press:cubic-bezier(.3,.7,.4,1);--cr-dur:320ms;--cr-dur-fast:120ms}",
   "@keyframes cr-in{from{opacity:0;transform:translateY(0.5em)}to{opacity:1;transform:none}}",
@@ -206,7 +203,7 @@ function panelCss(): string {
  * 从底部整条改成「右上角浮动按钮」，浮在公告页「公告栏」大字右边。
  * 内容只保留两样：天气图标 + 结论级别词，时段用一行小字。固定浅蓝基色，不再跟雨情变色。
  * 实测空间：页头 768×114，「公告栏」标题右边缘 x=492，右侧可用 276×114。
- * 本按钮 200×88，右 14 / 上 13 —— 与图标(276~324)、标题(338~492) 均不重叠。
+ * 默认按钮 240×68（配置 barWidth/barHeight），右 14 / 上 30 —— 不与页头图标、标题重叠。
  * 不位移 body、不改 padding，靠 z-index 浮在公告内容之上。
  */
 function barCss(cfg: PluginConfig): string {
@@ -270,7 +267,7 @@ function stripMarkup(day: Day, cfg: PluginConfig, nowH: number, viewDay: number)
   const head = W.dayBrief(day, cfg, nowH);
   const label = day.label === "今日" ? "今天" : "明天";
   /* 第二行「预计 X 毫米 · HH:HH · 概率 Y%」三项全部与卡片内重复，
-     整行删掉，结论一句话独占一行（实测从 2 行变 1 行，反而更好读）。 */
+     整行删掉，结论一句话独占一行。 */
   /* 按钮要能看出「点了会看到什么」；id 不能改，main.ts 靠它绑定。
      模板里的换行与缩进不会撑出空白：.crp-strip 是 flex 容器，纯空白文本节点不生成 flex 项。 */
   return `<div class="crp-strip">
@@ -303,7 +300,7 @@ function panelCssRaw(): string {
        让标题往下贴，上下留白 24:6，视觉上像没对齐） */
     p + " .crp-head{flex:0 0 auto;display:flex;align-items:center;gap:0.5em;",
     "padding:0.375em " + PAD + "px;border-bottom:0.0625em solid var(--cr-line)}",
-    /* 校徽与书法校名图已按审查要求删除（UI-001），不再用任何图片代表学校，
+    /* 校徽与书法校名图已删除，不再用任何图片代表学校，
        也不再显示校名文字，避免造成「学校官方发布」的印象。 */
     p + " .crp-titlebox{flex:0 1 auto;min-width:0;display:flex;flex-direction:column;justify-content:center}",
     /* 页标题是静态标签，必须小于天气结论（L1 28px）：原来写 2rem（≈32px）既压过结论，
@@ -358,7 +355,7 @@ function panelCssRaw(): string {
     p + " .crp-ch{display:flex;align-items:center;flex-wrap:nowrap;gap:0.5625em}",
     p + " .crp-day{font-size:1.2346em;font-weight:700;line-height:1.15}",
     p + " .crp-date{font-size:0.8395em;color:var(--cr-ink3);white-space:nowrap}",
-    /* 描边颜色由行内 style 按雨量档给（复用 BANNER_BG 已有色值），底色太浅时胶囊边界靠它立住 */
+    /* 描边颜色由行内 style 按雨量档给（RAIN_TONE 的 rainInk/rainSoft），底色太浅时胶囊边界靠它立住 */
     p + " .crp-chip{margin-left:auto;border:0.0625em solid;border-radius:62.4375em;padding:0.25em 0.75em;",
     "font-size:1.037em;font-weight:700;white-space:nowrap}",
 
@@ -462,8 +459,7 @@ function panelCssRaw(): string {
     p + " .crp-strip .sb:active{transform:scale(.98)}",
 
     /* 气象预警区 */
-    /* 正文容器 .crp-body 已用 flex gap 排间距，这里再给 margin-top 会算两遍
-       （实测带预警时白白多占 13.9px，绘图区被压到 132px） */
+    /* 正文容器 .crp-body 已用 flex gap 排间距，这里再给 margin-top 会算两遍 */
     p + " .crp-alarm{position:relative;border-radius:var(--cr-r);padding:0.6875em 0.875em 0.6875em 1em;margin-top:0;",
     "background:#fff;box-shadow:var(--cr-shadow)}",
     p + " .crp-alarm .acc{position:absolute;left:0;top:0;bottom:0;width:0.25em;border-radius:var(--cr-r) 0 0 var(--cr-r)}",
@@ -478,7 +474,7 @@ function panelCssRaw(): string {
     /* 页脚 */
     p + " .crp-foot{position:relative;flex:0 0 auto;border-top:0.0625em solid var(--cr-line);",
     "padding:0.3125em " + PAD + "px 0.375em;background:var(--cr-bg)}",
-    /* 已删除：页脚图例独立成行，已并入页脚折叠 .crp-footmore（柱高 / 空心柱 两行） */
+    /* 页脚不再放图例折叠条；柱高 / 空心柱说明已移到「关于此插件」第五节 */
     /* 免责声明与署名是红线，nowrap 保证不截断；实测 607px 里放得下 */
     p + " .crp-credit{display:flex;align-items:center;flex-wrap:wrap;row-gap:0.0625em;font-size:0.7407em;color:var(--cr-ink3);margin-top:0;line-height:1.3}",
     p + " .crp-credit>span," + p + " .crp-credit>b{white-space:nowrap}",
@@ -556,11 +552,12 @@ function panelCssRaw(): string {
   ].join("");
 }
 
-function barMarkup(data: PanelData, nowH?: number): string {
+function barMarkup(data: PanelData, nowH?: number, cfg?: PluginConfig): string {
   const b = data.banner || {};
   /* 按钮只报「今天还没发生的那场雨」，不跟「看明天」切换 */
   const day0 = (data.days && data.days[0]) || null;
-  const brief = W.barBrief(day0, null, nowH);
+  const nh = typeof nowH === "number" ? nowH : new Date(Date.now() + 8 * 3600 * 1000).getUTCHours();
+  const brief = W.barBrief(day0, cfg || null, nh);
   const h = data.health || ({} as Health);
   /* 取数失败时按钮必须说「取数失败」并变成「重试」，否则学生以为程序坏了 */
   const failed = !day0 && h.tone === "bad";
@@ -595,6 +592,13 @@ function barMarkup(data: PanelData, nowH?: number): string {
 
 /* ------------------------------------------------------------------ 柱状图 */
 function chartMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
+  if (!day.valid) {
+    return `
+      <div class="crp-chart crp-chart-empty">
+        <div class="crp-chead"><div class="ct">24 小时降水量</div><div class="cu">每小时毫米</div></div>
+        <div class="crp-empty">暂无数据</div>
+      </div>`;
+  }
   const amax = C.chartAxisMax(day.slots);
   const sh = cfg._school_hours || C.DEFAULT_SCHOOL_HOURS;
 
@@ -645,7 +649,7 @@ function chartMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
     if (mm >= 0.05) {
       const pct = Math.min(100, (mm / amax) * 100);
       bar = `<i class="crp-bar" style="height:${Math.max(2, pct).toFixed(1)}%;background:${rainInk(C.rateLevel(mm))}"></i>`;
-    } else if (prob >= 40) {
+    } else if (prob >= ((cfg && cfg.watch_threshold) || 40)) {
       bar = `<i class="crp-bar stub"></i>`;
     } else {
       bar = `<i class="crp-bar none"></i>`;
@@ -665,7 +669,7 @@ function chartMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
     let edge = left < 14 ? " l" : (left > 86 ? " r" : "");
     let leftPos = left;
     /* 今日还要避开两样东西：
-       ① 「现在」竖线——标签白底会把竖线切断一截（实测相交 56px²）；
+       ① 「现在」竖线——标签白底会把竖线切断一截；
        ② 在校时段的文字标签——峰值落在 7~22 点时标签会盖住「上午在校 / 下午在校 / 晚自习」。
        做法：标签整体上移一行到绘图区顶端之外（绘图区上方已留 0.625em + nowrow 1.375em），
        用 top 定位而不是 bottom；撞「现在」线时再横向挪到线的一侧。 */
@@ -701,7 +705,8 @@ function chartMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
     ? `<i class="crp-nowline" style="left:${nowPct.toFixed(2)}%"></i>`
     : "";
 
-  const xlab = [[0, "00", "first"], [6, "06", ""], [12, "12", ""], [18, "18", ""], [24, "24", "last"]]
+  const xlabRows: [number, string, string][] = [[0, "00", "first"], [6, "06", ""], [12, "12", ""], [18, "18", ""], [24, "24", "last"]];
+  const xlab = xlabRows
     .map(function (r: [number, string, string]) {
       return `<i class="${r[2]}" style="left:${((r[0] / 24) * 100).toFixed(2)}%">${r[1]}</i>`;
     }).join("");
@@ -750,7 +755,7 @@ function miniChart(day: Day, nowH: number): string {
       ? `<i class="bar" style="height:${Math.max(4, pct).toFixed(1)}%;background:${rainInk(C.rateLevel(mm))}"></i>`
       : `<i class="bar" style="height:0.125em;background:${COL.line2}"></i>`;
   });
-  return `${bars}<i class="now" style="left:${((nowH / 24) * 100).toFixed(2)}%"></i>`;
+  return `${bars}${day.label === "今日" ? `<i class="now" style="left:${((nowH / 24) * 100).toFixed(2)}%"></i>` : ""}`;
 }
 
 /* ------------------------------------------------------------------ 气象预警区 */
@@ -769,14 +774,14 @@ function alarmMarkup(items?: AlarmItem[] | null): string {
           ${tm ? `<span class="tm">${esc(a.issuer)} · ${esc(tm)}</span>` : `<span class="tm">${esc(a.issuer)}</span>`}
         </div>
         ${a.body ? `<div class="ab">${esc(a.body)}</div>` : ""}
-        <div class="src">— 转述中国气象局公开发布，可能有延迟</div>
+        <div class="src">${a.scope === "unverified" ? "范围未核实（未取到预警正文） · " : ""}— 转述中国气象局公开发布，可能有延迟</div>
       </div>`;
   }).join("");
 }
 
 /** 「06:58 / 17:58」；两天都缺测返回空串 */
 function sunText(day: Day): string {
-  const cut = function (v) {
+  const cut = function (v: string | null) {
     const m = String(v || "").match(/T(\d{2}:\d{2})/);
     return m ? m[1] : "";
   };
@@ -787,9 +792,20 @@ function sunText(day: Day): string {
 
 /* ------------------------------------------------------------------ 卡片 */
 function cardMarkup(day: Day, cfg: PluginConfig, nowH: number): string {
+  if (!day.valid) {
+    return `
+    <div class="crp-card nogrow">
+      <div class="crp-ch">
+        <span class="crp-day">${day.label === "今日" ? "今日" : "次日"}</span>
+        <span class="crp-date">${esc(dateLabel(day.date_key))}</span>
+        <span class="crp-chip">暂无数据</span>
+      </div>
+      ${chartMarkup(day, cfg, nowH)}
+    </div>`;
+  }
   /* 胶囊的色档与「雨的大小」都取「还没结束的那一场」，与浮动按钮同一套选段逻辑；
      全过去了才退回第一段。 */
-  const seg0 = W.pickUpcomingSeg(day, nowH) || day.segments[0] || null;
+  const seg0 = (day.label === "今日" ? W.pickUpcomingSeg(day, nowH) : null) || day.segments[0] || null;
   /* 胶囊色档跟着这场雨的小时雨强档位走（core.rateLevel），与柱体、时段色条同一张表。
      原来按 2.5 / 8 两个自定阈值给橙 / 红，与 core 的分级不是一回事。 */
   const chipLevel = seg0 ? seg0.level : "无明显降水";
@@ -885,11 +901,12 @@ function bannerTitleHtml(t?: string): string {
 }
 
 function panelMarkup(data: PanelData, cfg: PluginConfig, nowH?: number): string {
+  const nh = typeof nowH === "number" ? nowH : new Date(Date.now() + 8 * 3600 * 1000).getUTCHours();
   const b = data.banner;
   const pill = bannerIcon(b.accent);
   const bg = BANNER_BG[b.accent] || b.bg;
-  /* b.sub 是 wording.js 用「　|　」拼起来的三段，只留最后一段（「还有 N 小时开始下」等）：
-     前两段与雨量胶囊、柱顶标签重复，概率解释在「关于此插件」第三节。 */
+  /* 回退路径 bannerTexts 用「　|　」拼多段（旧缓存 / 今天无效时），这里只留最后一段；
+     主路径 bannerTextsToday 用「　·　」拼两项，split 不中即整段显示。 */
   const subParts = String(b.sub || "").split("　|　");
   const subOne = subParts[subParts.length - 1] || "";
 
@@ -917,8 +934,8 @@ function panelMarkup(data: PanelData, cfg: PluginConfig, nowH?: number): string 
   /* 单日聚焦：viewDay 决定哪一天占满，另一天压成底部摘要条 */
   const viewDay = (data.viewDay === 1) ? 1 : 0;
   const otherDay = data.days[1 - viewDay] || data.days[0];
-  const cards = cardMarkup(data.days[viewDay] || data.days[0], cfg, nowH) +
-    stripMarkup(otherDay, cfg, nowH, viewDay);
+  const cards = cardMarkup(data.days[viewDay] || data.days[0], cfg, nh) +
+    stripMarkup(otherDay, cfg, nh, viewDay);
   const alarms = alarmMarkup(data.alarm) +
     /* 预警取数失败要说清楚「这是上次的预警」，否则学生会以为今天没预警 */
     (data.alarmNote ? `<div class="crp-alarmnote">⚠ ${esc(data.alarmNote)}</div>` : "");
@@ -961,7 +978,7 @@ const INFO_SECTIONS: [string, string[]][] = [
   ]],
   ["二、数据来源", [
     "天气数据来自 Open-Meteo 开放接口，约每半小时刷新未来 3 天的预报。",
-    "预报同时参考两家数值模式：欧洲中心 ECMWF IFS（约 25 公里网格）与美国 NOAA GFS；下雨概率取两家平均，降水量取中间值。页脚写明实际使用的模型，鼠标停在数据来源上能看到本次请求网址，本次运行期间的记录里也留着同一份（即「留证」）；两家都取不到时先退回单家 ECMWF IFS，仍取不到才退回自动择优，页脚照实写。",
+    "预报以欧洲中心 ECMWF IFS（约 25 公里网格）为主；开启多模式时同时参考美国 NOAA GFS，下雨概率取平均，降水量取中间值。页脚写明实际使用的模型，鼠标停在数据来源上能看到本次请求网址，本次运行期间的记录里也留着同一份（即「留证」）；多模式取不到时先退回单家 ECMWF IFS，仍取不到才退回自动择优，页脚照实写。",
     "气象预警原样转述中国气象局公开发布，可能有延迟。",
   ]],
   ["三、降水与雷阵雨", [
@@ -970,13 +987,13 @@ const INFO_SECTIONS: [string, string[]][] = [
     "1 小时雨量达到 20 毫米按中国气象局「短时强降水」口径认定（达到 50 毫米为极端）。",
   ]],
   ["四、预报准确度", [
-    "两家模型的空间分辨率约 11~25 公里（最粗的是 ECMWF 的 25 公里），海口市区基本落在一个格点里，分不出「美兰下雨、龙华没下」；局地雷阵雨可能报偏或漏报。",
+    "预报的空间分辨率约 25 公里（ECMWF IFS 0.25°），海口市区基本落在一个格点里，分不出「美兰下雨、龙华没下」；局地雷阵雨可能报偏或漏报。",
     "24 小时内看趋势比较可靠，时间越远越只能看概率；对流雨起止时刻常见误差 1~2 小时。",
     "本程序不产生预报，只把公开预报翻译成「几点到几点可能下雨、要不要带伞」。",
   ]],
 ];
 
-/** ROBUST-002：没有数据时点摘要条，打开这个最小错误面板（只有原因 + 一个重试按钮） */
+/** 没有数据时点摘要条，打开这个最小错误面板（只有原因 + 一个重试按钮） */
 function errorPanelMarkup(reason?: string): string {
   /* 两个按钮之间不能留空白：它们是 inline-block，中间多一个空格字符就多一格宽，
      会盖掉 .crp-close 的 margin-left。两个按钮的间距只由那条 margin 决定。
@@ -1033,7 +1050,7 @@ function infoMarkup(data?: PanelData): string {
     </div>`;
 }
 
-module.exports = {
+export = {
   BAR_ID, PANEL_ID, STYLE_ID, DESIGN_W, COL, BANNER_BG,
   barCss, panelCss, barMarkup, panelMarkup, infoMarkup, cardMarkup, chartMarkup,
   bannerIcon, weatherIconOf, wxIconHtml, tintFor, esc, dateLabel, beijingText, sunText,

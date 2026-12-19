@@ -46,14 +46,22 @@ export interface PluginConfig {
   [key: string]: unknown;
 }
 
+/** 阈值档：conservative / standard / sensitive 对应「关注线 / 警戒线」 */
+export const MODE_THRESHOLDS: Record<string, SchoolWindow> = {
+  conservative: [40, 70],
+  standard: [30, 60],
+  sensitive: [25, 50],
+};
+
 export const DEFAULTS: PluginConfig = {
   school: "海口市第四中学高中部",
   latitude: 20.0293,
   longitude: 110.3711,
   timezone: "Asia/Shanghai",
   forecast_mode: "conservative",
-  watch_threshold: 40,
-  alert_threshold: 70,
+  /* 阈值不是独立配置项：由 forecast_mode 查 MODE_THRESHOLDS 得出 */
+  watch_threshold: MODE_THRESHOLDS.conservative[0],
+  alert_threshold: MODE_THRESHOLDS.conservative[1],
   thunder_cape: 800,
   short_heavy_mmh: 20.0,
   school_hours: [[7.167, 11.917], [14.5, 17.833], [19, 22]],
@@ -68,7 +76,7 @@ export const DEFAULTS: PluginConfig = {
   forecast_model: "ecmwf_ifs025",
   forecast_model_fallback: "best_match",
   model_fallback_after_seconds: 15,
-  /* 多模式融合（用户 2026-12-10 拍板开启，12-11 去掉 ICON）：≥2 个模型时单请求同取多套并聚合；
+  /* 多模式融合：≥2 个模型时单请求同取多套并聚合；
      置空字符串即退回只走 forecast_model 的单模型链路 */
   forecast_models: "ecmwf_ifs025,gfs_seamless",
   alarm_enabled: true,
@@ -79,13 +87,6 @@ export const DEFAULTS: PluginConfig = {
   alarm_cache_minutes: 180,
 };
 
-/** 阈值档：conservative / standard / sensitive 对应「关注线 / 警戒线」 */
-export const MODE_THRESHOLDS: Record<string, SchoolWindow> = {
-  conservative: [40, 70],
-  standard: [30, 60],
-  sensitive: [25, 50],
-};
-
 /**
  * 取一份生效配置：以 DEFAULTS 为底，用 plugin.config.json 的键覆盖。
  * JSON 通过模块导入（不是 fs 读取），键名必须是 DEFAULTS 里已有的，
@@ -94,17 +95,19 @@ export const MODE_THRESHOLDS: Record<string, SchoolWindow> = {
 export function defaultConfig(): PluginConfig {
   const cfg = JSON.parse(JSON.stringify(DEFAULTS)) as PluginConfig;
   const overrides = fileConfig as Record<string, unknown>;
+  /* watch_threshold / alert_threshold 由 forecast_mode 独占决定；
+     JSON 里即使写了这两个键也不生效（plugin.config.json 已把它们删掉） */
+  const MODE_DERIVED = new Set(["watch_threshold", "alert_threshold"]);
   for (const key of Object.keys(DEFAULTS) as (keyof PluginConfig)[]) {
+    if (MODE_DERIVED.has(String(key))) continue;
     const v = overrides[key as string];
     if (v !== undefined && typeof v === typeof DEFAULTS[key]) {
       (cfg as Record<string, unknown>)[key as string] = v;
     }
   }
   const mode = String(cfg.forecast_mode || "conservative");
-  const th = MODE_THRESHOLDS[mode];
-  if (th) {
-    cfg.watch_threshold = th[0];
-    cfg.alert_threshold = th[1];
-  }
+  const th = MODE_THRESHOLDS[mode] || MODE_THRESHOLDS.conservative;
+  cfg.watch_threshold = th[0];
+  cfg.alert_threshold = th[1];
   return cfg;
 }

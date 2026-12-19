@@ -1,5 +1,9 @@
-# 编译中间产物（用 tools 里的 tsc 重新生成，不入库）
+# 编译产物：tsc 只输出到 dist/；源码树不保留 main.js / lib/*.js
 /dist/
+/main.js
+/lib/*.js
+# 交付阶段的平铺卷（tools/pack.sh 生成）
+/dist-pack/
 
 # 依赖（本项目零 npm 依赖，保留以防将来引入）
 node_modules/

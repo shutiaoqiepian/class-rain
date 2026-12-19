@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 "use strict";
-/* 新修复回归自检：不联网、不开窗；原 selfcheck.js 不动。 */
-const fs = require("fs");
-const path = require("path");
-const C = require("../lib/core.js");
-const W = require("../lib/wording.js");
-const CFG = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "plugin.config.json"), "utf8"));
-CFG._school_hours = C.schoolHoursOf(CFG);
+/* 行为回归自检：只调公开函数，不读源码文本（M-2）。 */
+const fs = require("node:fs");
+const path = require("node:path");
+const C = require("../dist/lib/core.js");
+const W = require("../dist/lib/wording.js");
+const U = require("../dist/lib/ui.js");
+const N = require("../dist/lib/net.js");
+const CFG0 = require("../dist/lib/config.js").defaultConfig();
+const CFG = Object.assign({}, CFG0, { _school_hours: C.schoolHoursOf(CFG0) });
+const plugin = require("../dist/main.js").default;
+
 let fails = 0, checks = 0;
 function ok(cond, name, detail) {
   checks++;
@@ -18,7 +22,7 @@ function mkSeg(start, end, peak, alert) {
     prob: peak, prcp: 0.6, weather_code: 61, conv_level: 0, tmax: 28, tmin: 22 };
 }
 function mkDay(segments, label) {
-  return { label: label || "今日", valid: true, date_key: "2026-12-11",
+  return { label: label || "今日", valid: true, valid_hours: 1, date_key: "2026-12-11",
     segments, slots: [], total_mm: 1.2, max_prob: 80, tmax: 28, tmin: 22,
     sunrise: "07:05", sunset: "18:02", drizzle: { count: 0, hours: [], total: 0 } };
 }
@@ -38,32 +42,49 @@ ok(seg === null, "全段过去返回 null");
 ok(W.barBrief(day, CFG, 22).word === "今天雨已下完", "全段过去按钮说今天雨已下完", W.barBrief(day, CFG, 22).word);
 ok(/已经下完|已下完/.test(String(W.dayBrief(day, CFG, 22).head || "")), "全段过去摘要说已下完", W.dayBrief(day, CFG, 22).head);
 
-console.log("[2] 横幅统一与源码契约");
-const bannerNow = W.bannerTextsToday([mkDay([mkSeg(8,10,50,false), mkSeg(18,21,80,true)])], CFG, 7, 768, "2026-12-11 18:18", "", 7);
+console.log("[2] 横幅 / 按钮 / 界面行为");
+const bannerNow = W.bannerTextsToday([mkDay([mkSeg(8, 10, 50, false), mkSeg(18, 21, 80, true)])], CFG, 7, 768, "2026-12-11 18:18", "", 7);
 ok(!/18:00|21:00|晚上/.test(String(bannerNow.title || "")), "横幅统一后不报晚段", bannerNow.title);
 ok(/08:00|早上|上午/.test(String(bannerNow.title || "")), "横幅统一后报早段", bannerNow.title);
-const srcWording = fs.readFileSync(path.join(__dirname, "..", "lib", "wording.js"), "utf8");
-const srcAlarm = fs.readFileSync(path.join(__dirname, "..", "lib", "alarm.js"), "utf8");
-const srcMain = fs.readFileSync(path.join(__dirname, "..", "main.ts"), "utf8");
-const srcUi = fs.readFileSync(path.join(__dirname, "..", "lib", "ui.js"), "utf8");
-ok(srcWording.includes("s.end <= nowHour") && srcWording.includes("s.start < best.start"), "选段按 start 取最早");
-ok(srcMain.includes("fresh.length && alarm.length"), "空预警不覆盖旧预警");
-/* 2026-12-13 人工基线：HANDOFF 要求插件不接管 DNS，alarm.js 的解析已移除，断言随之反转 */
-ok(!/require\(["']dns["']\)/.test(srcAlarm) && !srcAlarm.includes("resolveViaPublicDns") && !srcAlarm.includes("PUBLIC_DNS"),
-  "预警已不自行解析 DNS（按 12-13 人工基线）");
-ok(srcMain.includes("refreshPromise") && srcMain.includes("function refresh()"), "刷新去重存在");
-ok(srcMain.includes(String.fromCharCode(118,101,114,115,105,111,110,58,32,34,50,46,50,46,48,34)), "版本号是 2.2.0");
-ok(!srcUi.includes(String.fromCharCode(105,100,61,34,99,114,112,45,120,34)), "顶部 ✕ 已移除");
-ok(srcUi.includes(String.fromCharCode(105,100,61,34,99,114,112,45,99,108,111,115,101,34)), "错误面板有关闭按钮");
-ok(srcUi.includes("本次请求：Open-Meteo"), "折叠区双文案保留");
-ok(srcUi.includes("约每半小时刷新未来 3 天的预报"), "刷新频率文案已改");
+const uiData = {
+  banner: bannerNow, days: [day],
+  health: { label: "实时数据", short: "实时", color: "#117a52", tone: "ok" }, alarm: [],
+};
+const bar7 = U.barMarkup(uiData, 7, CFG);
+const bar12 = U.barMarkup(uiData, 12, CFG);
+ok(bar7.includes("08:00"), "barMarkup 传 nowHour=7 时显示 08:00");
+ok(!bar12.includes("08:00"), "barMarkup 传 nowHour=12 时不报已过去的 08:00");
+const errHtml = U.errorPanelMarkup("取数失败");
+ok(errHtml.includes('id="crp-close"'), "错误面板有关闭按钮");
+const infoData = Object.assign({}, uiData, {
+  model: "ecmwf_ifs025", sourceUrl: "https://example.test/forecast",
+  fetchedAt: "2026-12-11 18:18", source: "HTTPS直连",
+});
+const infoHtml = U.infoMarkup(infoData);
+ok(infoHtml.includes("本次请求：Open-Meteo"), "「关于」里保留本次请求说明");
+ok(infoHtml.includes("约每半小时刷新未来 3 天的预报"), "「关于」里保留刷新频率说明");
+const panelHtml = U.panelMarkup(uiData, CFG, 7);
+ok(!panelHtml.includes('id="crp-x"'), "顶部 ✕ 已移除");
+ok(!/panelScale|applyScale/.test(U.barCss(CFG) + U.panelCss()), "panelScale 死代码已清掉");
 
-console.log("[3] 生命周期与死代码");
-ok(srcMain.includes('safeLog("warn", "插件身份：'), "身份日志是 warn");
-ok(!srcMain.includes("panelScale") && !srcMain.includes("applyScale"), "scale 死代码已清掉");
-ok(srcMain.split("if (destroyed || !annoRef").length - 1 >= 6, "异步 DOM 流程有多处 destroy 重查");
-const refreshBody = srcMain.slice(srcMain.indexOf("function refresh()"), srcMain.indexOf("async function doRefresh()"));
-ok(refreshBody.includes("if (refreshPromise) return refreshPromise"), "refresh 对并发返回同一个 promise");
+console.log("[3] 版本、配置与预算行为");
+ok(/^\d+\.\d+\.\d+$/.test(String(plugin.version)), "插件版本号是 x.y.z", plugin.version);
+const changelog = fs.readFileSync(path.join(__dirname, "..", "CHANGELOG.md"), "utf8");
+ok(changelog.includes("## " + plugin.version), "CHANGELOG 有当前版本记录", plugin.version);
+const TH = require("../dist/lib/config.js").MODE_THRESHOLDS;
+ok(CFG.watch_threshold === TH[CFG.forecast_mode][0] && CFG.alert_threshold === TH[CFG.forecast_mode][1],
+  "阈值由 forecast_mode 唯一决定", CFG.watch_threshold + "/" + CFG.alert_threshold);
+const twoHoursAgo = new Date(Date.now() - 2 * 3600 * 1000);
+const pad = n => String(n).padStart(2, "0");
+const ts = twoHoursAgo.getFullYear() + "-" + pad(twoHoursAgo.getMonth() + 1) + "-" + pad(twoHoursAgo.getDate()) +
+  " " + pad(twoHoursAgo.getHours()) + ":" + pad(twoHoursAgo.getMinutes());
+const cacheProbe = { raw: {}, fetched_at: ts, source: "test", cache_version: 1 };
+ok(N.isStale(cacheProbe, 1) === true && N.isStale(cacheProbe, 3) === false,
+  "isStale 使用传入的 staleHours（1 小时过期 / 3 小时未过期）");
+const mainMod = require("../dist/main.js");
+const p1 = mainMod.__internals.refresh();
+const p2 = mainMod.__internals.refresh();
+ok(p1 === p2, "refresh 对并发调用返回同一个 promise");
 
 console.log("");
 if (fails) { console.log("回归自检失败：" + fails + " / " + checks + " 项"); process.exit(1); }

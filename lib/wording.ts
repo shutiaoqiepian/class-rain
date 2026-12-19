@@ -12,7 +12,7 @@ import type { Slot, Segment, Day, Banner, DayBrief, BarBrief, WxInfo, Drizzle, P
  *   · 概率只进副标题，且必须注明「不代表雨大」；
  *   · 时段一律用 seg_focus（雨最猛的那几小时），不用整个概率段。
  */
-const C = require("./core.js");
+import C = require("./core");
 
 const { MM_TRACE, RED, ORANGE, BLUE, GREEN, YELLOW, MM_RAIN } = C;
 
@@ -31,7 +31,7 @@ function hourColloquial(h: number): string {
 
 /** 时段口语化；起止同前缀时合并，避免「凌晨0点到凌晨1点」 */
 function segTimeColloquial(seg: { start: number; end: number; hours?: number }): string {
-  if (seg.hours >= 12) return "大部分时间";
+  if ((seg.hours ?? 0) >= 12) return "大部分时间";
   const a = hourColloquial(seg.start), b = hourColloquial(seg.end);
   for (const pre of ["凌晨", "早上", "上午", "中午", "下午", "晚上", "夜里"]) {
     if (a.startsWith(pre) && b.startsWith(pre)) {
@@ -47,7 +47,7 @@ function segWetText(seg: Segment): string {
 }
 
 /**
- * 挑「还没结束的第一段」降水（2026-12-11 新增）。
+ * 挑「还没结束的第一段」降水。
  * nowHour 缺省时退回 segments[0]，与改动前行为一致；全段都已结束返回 null。
  * 浮动按钮（barBrief）与面板卡片（ui.cardMarkup）都改用它：
  * 之前三处各写各的选段逻辑（按钮取 segments[0] 不看时间、nextAlert 取第一个未结束的
@@ -170,7 +170,7 @@ function dayBrief(day: Day, cfg: PluginConfig, nowHour: number): DayBrief {
  * 横幅：返回 { title, sub, bg, accent, icon }
  * width: 页面宽度，< 900 时走精简副标题（和主程序同一阈值）
  */
-function bannerTexts(days: Day[], cfg: PluginConfig, nowHour: number, width: number, fetchedAt: string, error: string | null, nowFrac?: number): Banner {
+function bannerTexts(days: Day[] | null, cfg: PluginConfig, nowHour: number, width: number, fetchedAt: string, error: string | null, nowFrac?: number): Banner {
   const nowF = (typeof nowFrac === "number" && isFinite(nowFrac)) ? nowFrac : nowHour;
   const thr = cfg.alert_threshold;
   const alert = (days && days.length) ? C.nextAlert(days, nowHour, thr) : null;
@@ -189,7 +189,7 @@ function bannerTexts(days: Day[], cfg: PluginConfig, nowHour: number, width: num
 
     let leadTxt;
     if (lead > 0) {
-      if (lead < 1) leadTxt = "还有 1 分钟内开始下，" + umbrella;
+      if (lead < 1) leadTxt = "还有 " + Math.max(1, Math.trunc(lead * 60)) + " 分钟开始下，" + umbrella;
       else leadTxt = "还有 " + Math.trunc(lead) + " 小时 " + Math.trunc((lead % 1) * 60) + " 分开始下，" + umbrella;
     } else {
       const left = endH - nowHour;
@@ -197,8 +197,8 @@ function bannerTexts(days: Day[], cfg: PluginConfig, nowHour: number, width: num
     }
 
     const label = day.label === "今日" ? "今天" : "明天";
-    /* 2026-12-05：大字结论前面加「当天总观天气」定语，如「今天多云，13:00–17:00 大致有零星小雨」 */
-    const wxDay = weatherOf(day, cfg);
+    /* 大字结论前面加「当天总观天气」定语，如「今天多云，13:00–17:00 大致有零星小雨」 */
+    const wxDay = weatherOf(day, cfg) || { found: false, family: "" };
     const wxLead = (wxDay.found && wxDay.family && wxDay.family !== "雨") ? (wxDay.family + "，") : " ";
     let title = (heavy ? "⚠  " : "") + label + wxLead + segWetText(seg) + " " + C.rainSizePhrase(seg) +
       (seg.thunder ? "　⚡ 可能打雷" : "");
@@ -229,7 +229,7 @@ function bannerTexts(days: Day[], cfg: PluginConfig, nowHour: number, width: num
     const rest = C.restMaxProb(d0, nowHour);
     const title = "◔  未来两天没有大概率降雨，先不用特别准备";
     const bg = "#fff8e8", accent = YELLOW;
-    const amt = mm => (mm || 0) >= MM_TRACE ? ("全天 " + C.fmtMm(mm)) : "基本无雨";
+    const amt = (mm: number) => (mm || 0) >= MM_TRACE ? ("全天 " + C.fmtMm(mm)) : "基本无雨";
     let sub;
     if (width < 900) {
       sub = "今天最高 " + (rest === null ? d0.max_prob : rest) + "%　·　明天最高 " + d1.max_prob + "%　·　都没到 " + thr + "% 的大概率线";
@@ -278,7 +278,7 @@ function bannerTexts(days: Day[], cfg: PluginConfig, nowHour: number, width: num
 }
 
 /* ------------------------------------------------------------------ 当天总观天气
- * 2026-12-05 用户决定：图标与大字结论从「只说降水」改成「总观当天天气」。
+ * 用户决定：图标与大字结论从「只说降水」改成「总观当天天气」。
  * 口径（用户确认）：
  *   · 取【在校时段】(cfg.school_hours) 内权重最高的那个小时；在校时段没数据才退回全天
  *   · 优先级：雷 > 雨 > 雪 > 雾 > 阴 > 多云 > 晴
@@ -294,7 +294,7 @@ function slotIsWet(slot: Slot | null): boolean {
 }
 
 /** 天气码 → 权重（越大越"重"） */
-function wxWeight(code, wet) {
+function wxWeight(code: number | null | undefined, wet: boolean): number {
   if (code === null || code === undefined) return 0;
   if (code >= 95) return 7;                                   // 雷
   if (code >= 80 && code <= 82) return 6;                     // 阵雨系
@@ -308,7 +308,8 @@ function wxWeight(code, wet) {
 }
 
 /** 权重口径下的"天气大类"短词 */
-function wxFamily(code, wet) {
+function wxFamily(code: number | null | undefined, wet: boolean): string {
+  if (code === null || code === undefined) return "";
   if (code >= 95) return "雷阵雨";
   if (code >= 80 && code <= 82) return "阵雨";
   if (code >= 51 && code <= 67) return wet ? "雨" : "阴";
@@ -319,7 +320,7 @@ function wxFamily(code, wet) {
   return "晴";
 }
 
-function schoolWindows(cfg: PluginConfig): number[][] {
+function schoolWindows(cfg: PluginConfig | null | undefined): number[][] {
   const v = (cfg && cfg.school_hours) || C.DEFAULT_SCHOOL_HOURS;
   return Array.isArray(v) && v.length ? v : C.DEFAULT_SCHOOL_HOURS;
 }
@@ -331,18 +332,16 @@ function inSchool(hour: number, wins: number[][]): boolean {
   return false;
 }
 
-/**
- * 当天总观天气：{ code, family, wet, found }
- * 取在校时段内权重最高的一小时；在校时段全空则退回全天。
- */
-function weatherOf(day: Day | null | undefined, cfg?: PluginConfig): WxInfo | null {
+/** 取在校时段内权重最高的一小时；在校时段全空则退回全天。 */
+function weatherOf(day: Day | null | undefined, cfg?: PluginConfig | null): WxInfo {
   if (!day || !day.slots) return { code: null, family: "", wet: false, found: false };
   const wins = schoolWindows(cfg);
-  let best = null, bestW = -1, wetAny = false, foundInSchool = false;
-  const scan = function (onlySchool) {
+  let best: Slot | null = null, bestW = -1, wetAny = false, foundInSchool = false;
+  const scan = function (onlySchool: boolean) {
     for (let h = 0; h < day.slots.length; h++) {
       const s = day.slots[h];
       if (!s) continue;
+      if (s.code === null || s.code === undefined) continue;
       if (onlySchool && !inSchool(h, wins)) continue;
       const wet = slotIsWet(s);
       if (wet) wetAny = true;
@@ -354,8 +353,9 @@ function weatherOf(day: Day | null | undefined, cfg?: PluginConfig): WxInfo | nu
   scan(true);
   if (!foundInSchool) { bestW = -1; best = null; scan(false); }
   if (!best) return { code: null, family: "", wet: false, found: false };
-  const wet = slotIsWet(best);
-  return { code: best.code, family: wxFamily(best.code, wet), wet: wet, wetAny: wetAny, found: true };
+  const chosen = best as Slot;
+  const wet = slotIsWet(chosen);
+  return { code: chosen.code, family: wxFamily(chosen.code, wet), wet: wet, wetAny: wetAny, found: true };
 }
 
 /** 小时数 → 短时刻：13 → "13"；13.5 → "13:30" */
@@ -366,11 +366,11 @@ function shortHour(h: number): string {
   return mm ? hh + ":" + String(mm).padStart(2, "0") : String(hh);
 }
 
-/** 浮动按钮上的时段：「12:00–17:00」（2026-12-05 用户要求用完整时刻） */
+/** 浮动按钮上的时段：「12:00–17:00」（用户要求用完整时刻） */
 function barTimeText(seg: Segment | null): string {
   if (!seg) return "全天无雨";
   const f = C.segFocus(seg);
-  const hhmm = function (h) {
+  const hhmm = function (h: number) {
     const v = Math.round(h * 60) / 60;
     const hh = Math.floor(v);
     const mm = Math.round((v - hh) * 60);
@@ -379,24 +379,17 @@ function barTimeText(seg: Segment | null): string {
   return hhmm(f[0]) + "–" + hhmm(f[1]);
 }
 
-/**
- * 浮动按钮的两行文字：
- *   word —— 结论级别词，取 levelFeel 去掉括号解释（「零星小雨（地皮刚湿）」→「零星小雨」）
- *   time —— 时段小字
- * 只做展示缩写，不改任何气象口径与判定。
- */
-/* 按钮文案：概率词 + 雨大小描述（2026-12-06 用户逐条选定，写法 A「带空格」）
+/* 按钮文案：概率词 + 雨大小描述（用户逐条选定，带空格写法）
  * 概率词按段峰值分档（conservative 模式 watch=40 / alert=70）：
  *   ≥70% → 多半；40–69% → 可能；<40% 或无成段雨 → 应该没雨
  * 雨大小描述按 seg.level 档位（口径与主程序 docs/03 一致）：
  *   毛毛雨 → 细雨如雾 / 小雨 → 有点小雨 / 中雨 → 会下中雨
  *   大雨 → 大雨倾盆 / 暴雨(含大暴雨) → 暴雨如注 / 雷阵雨 → 雷雨交加
- * 宽度实测：最宽「多半 有点小雨」144px，文字区 166px，不改字号。
  * 刻意不出现概率数字：硬约束第 13 条「第一个数字必须是雨量，不是概率」。 */
 const BAR_PROB_HIGH = "多半";
 const BAR_PROB_MID = "可能";
 const BAR_PROB_NONE = "应该没雨";
-const BAR_LEVEL_DESC = {
+const BAR_LEVEL_DESC: Record<string, string> = {
   "毛毛雨": "细雨如雾",
   "小雨": "有点小雨",
   "中雨": "会下中雨",
@@ -406,11 +399,13 @@ const BAR_LEVEL_DESC = {
 };
 const BAR_THUNDER_DESC = "雷雨交加";
 
-/** 段峰值 → 概率词 */
-function barProbWord(seg: Segment): string {
+/** 段峰值 → 概率词（阈值读配置的 alert_threshold / watch_threshold） */
+function barProbWord(seg: Segment, cfg: PluginConfig | null): string {
   const p = seg && typeof seg.peak === "number" ? seg.peak : 0;
-  if (p >= 70) return BAR_PROB_HIGH;
-  if (p >= 40) return BAR_PROB_MID;
+  const alert = cfg && typeof cfg.alert_threshold === "number" ? cfg.alert_threshold : 70;
+  const watch = cfg && typeof cfg.watch_threshold === "number" ? cfg.watch_threshold : 40;
+  if (p >= alert) return BAR_PROB_HIGH;
+  if (p >= watch) return BAR_PROB_MID;
   return BAR_PROB_NONE;
 }
 
@@ -419,11 +414,17 @@ function barLevelDesc(level: string): string {
   return Object.prototype.hasOwnProperty.call(BAR_LEVEL_DESC, level) ? BAR_LEVEL_DESC[level] : String(level || "");
 }
 
+/**
+ * 浮动按钮的两行文字：
+ *   word —— 概率词（barProbWord，读配置阈值）+ 空格 + 雨大小描述（barLevelDesc，按段级别）；
+ *   time —— 选中雨段的完整时刻区间（barTimeText）。
+ */
 function barBrief(day: Day | null, cfg: PluginConfig | null, nowHour: number): BarBrief {
   if (!day) return { word: "正在取数", time: "", icon: "cloud" };
+  if (!day.valid) return { word: "暂无数据", time: "", icon: "cloud" };
   const wx = weatherOf(day, cfg);
   const segs = (day.segments && day.segments) || [];
-  /* 2026-12-11（用户定）：浮动按钮只提示「当天还没发生」的降水，且只报今天。
+  /* 用户定：浮动按钮只提示「当天还没发生」的降水，且只报今天。
      原来直接取 segments[0] 且完全不看 nowHour——傍晚那一场已经下完了，
      按钮还写「多半 会下中雨」并指着早上 06:00–08:00，而横幅与底部摘要条说的是晚上那一场。
      注意：本函数是插件独有（主程序 rain_forecast.py 只有 day_brief，没有对应函数），
@@ -439,9 +440,9 @@ function barBrief(day: Day | null, cfg: PluginConfig | null, nowHour: number): B
     /* 没有成段雨：毛毛雨单独提示，其余一律「应该没雨」 */
     const dz = day.drizzle || ({} as Drizzle);
     word = dz.count ? BAR_PROB_MID + " " + BAR_LEVEL_DESC["毛毛雨"] : BAR_PROB_NONE;
-    time = barTimeText(null);
+    time = dz.count ? "零星时段" : barTimeText(null);
   } else {
-    const prob = barProbWord(seg);
+    const prob = barProbWord(seg, cfg);
     const isThunder = seg.thunder || wx.family === "雷阵雨";
     /* 雷雨优先：安全信息放第一行，不等展开页 */
     const desc = isThunder ? BAR_THUNDER_DESC : barLevelDesc(seg.level);
@@ -452,35 +453,25 @@ function barBrief(day: Day | null, cfg: PluginConfig | null, nowHour: number): B
 }
 
 /**
- * 横幅的「只显示当日」版本（2026-12-11 用户定）。
+ * 横幅的「只显示当日」版本（用户定）。
  *
- * bannerTexts() 内部的 nextAlert() 会顺着天往后找，可能挑到明天那一场，
- * 于是横幅大字写「明天 00:00–03:00 大概有中雨」，而它下面的卡片是今天——
- * 同一屏混着两天，学生不知道该按哪一句准备。
- *
- * 这里只在「横幅本来会指向非今天」时才改写，其余情况原样返回 bannerTexts 的结果：
- *   · 取数中 / 无数据 / 只有一天  → 原样
- *   · 今天本身就有 alert 段       → 原样（横幅已经说的是今天）
- *   · 今天没有、明天有            → 改用 dayBrief(今天) 的现成文案与现成数字
- *
- * 不新造任何句子：title 用 dayBrief 的 head，sub 用它的三项 stats 拼接，
- * accent 用它的 color。最后的「雨已下完」用 GREEN，避免出现
- * 「今天的雨已经下完」配一个橙色「记得带伞」胶囊这种自相矛盾。
- * 明天的雨不会丢——面板底部「另一日摘要条」仍然写着。
+ * 今天有有效数据时，无条件用 dayBrief(今天) 的文案（内部用 pickUpcomingSeg 找最早还没结束的雨段）：
+ *   title = head，sub = stats 的后两项（第一项是全天雨量，雨量胶囊已经在卡片上），
+ *   accent = color（「已下完」用 GREEN）。
+ * 今天无效 / 无数据时才回退 bannerTexts 的结果；明天的雨仍由面板底部摘要条展示。
  */
-function bannerTextsToday(days: Day[], cfg: PluginConfig, nowHour: number, width: number, fetchedAt: string, error: string | null, nowFrac?: number): Banner {
+function bannerTextsToday(days: Day[] | null, cfg: PluginConfig, nowHour: number, width: number, fetchedAt: string, error: string | null, nowFrac?: number): Banner {
   const full = bannerTexts(days, cfg, nowHour, width, fetchedAt, error, nowFrac);
   if (!days || !days[0] || !days[0].valid) return full;
 
-  /* 2026-12-11 用户拍板：横幅和按钮/摘要/卡片胶囊统一。
-     今天只要有可用的 dayBrief，就用它——它内部走 pickUpcomingSeg，
-     报“最早还没下完的那场雨”。今天没雨/雨已下完也照实说，不再跳到明天。 */
+  /* 今天有可用数据就统一用 dayBrief：它内部走 pickUpcomingSeg，报「最早还没下完的那场雨」；
+     今天没雨 / 雨已下完也照实说，不再跳到明天。 */
   const b0 = dayBrief(days[0], cfg, nowHour);
   const closing = b0.tag === "已下完";
   return {
     title: b0.head,
     /* 只取后两项：第一项是「全天雨量 / 累计雨量」，雨量胶囊就印在下面那张卡上，
-       三项拼起来会把副标撑成两行（实测横幅从 81px 涨到 105px）。 */
+       三项拼起来会把副标撑成两行。 */
     sub: (b0.stats || []).slice(1).map(function (r) { return r[0] + " " + r[1]; }).join("　·　"),
     bg: null,                                   /* ui.js 会用 BANNER_BG[accent] 补上 */
     accent: closing ? GREEN : b0.color,
@@ -489,7 +480,7 @@ function bannerTextsToday(days: Day[], cfg: PluginConfig, nowHour: number, width
   };
 }
 
-module.exports = {
+export = {
   hourColloquial, segTimeColloquial, segWetText, dayBrief, bannerTexts, bannerTextsToday,
   barBrief, barTimeText, shortHour, pickUpcomingSeg,
   weatherOf, wxFamily, wxWeight, slotIsWet,

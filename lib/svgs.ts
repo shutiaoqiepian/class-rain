@@ -28,7 +28,7 @@ export const WX_ICON: Record<string, WxIcon> = {
 };
 
 /** 天气大类 + 天气码 → 图标名与颜色（更细的码优先，冻雨/毛毛雨等单独处理） */
-export function weatherIconOf(wx: { family?: string; code?: number } | null | undefined): WxIcon {
+export function weatherIconOf(wx: { family?: string; code?: number | null } | null | undefined): WxIcon {
   const fam = wx && wx.family;
   const code = wx && wx.code;
   if (code === 66 || code === 67) return { name: "cloud-hail", color: "#4a95e6" };
@@ -46,7 +46,7 @@ export function weatherIconOf(wx: { family?: string; code?: number } | null | un
  * 图标 HTML。字号用 em 交给调用方（面板内字号会整页缩放）。
  * 颜色走内联 style——公告页的 `.bi::before` 只管字体，颜色不被它管。
  */
-export function wxIconHtml(wx: { family?: string; code?: number } | null | undefined): string {
+export function wxIconHtml(wx: { family?: string; code?: number | null } | null | undefined): string {
   const ic = weatherIconOf(wx);
   return `<i class="bi bi-${ic.name} cr-wx" aria-hidden="true" style="color:${ic.color}"></i>`;
 }

@@ -56,6 +56,7 @@ export interface Drizzle {
   count: number;
   total: number;
   hours: number[];
+  max_prob?: number;
 }
 
 /** Open-Meteo /v1/forecast 的原始响应：外部数据，字段很多且可能缺，只约束到用得上的层级 */
@@ -76,6 +77,8 @@ export interface Day {
   slots: (Slot | null)[];
   segments: Segment[];
   valid: boolean;
+  /** 有「雨量或概率」至少一个有效值的小时数（valid 的真正依据；只有时间行不算） */
+  valid_hours: number;
   drizzle: Drizzle;
   total_mm: number;
   max_prob: number;
@@ -91,7 +94,7 @@ export interface Banner {
   title: string;
   sub: string;
   accent: string;
-  bg: string;
+  bg: string | null;
   /** 横幅胶囊用的表情与短词（wording 层给，ui 只兜底） */
   icon?: string;
   [key: string]: unknown;
@@ -100,9 +103,10 @@ export interface Banner {
 /** 天气判定结果（wording.weatherOf 产出） */
 export interface WxInfo {
   family?: string;
-  code?: number;
+  code?: number | null;
   found?: boolean;
   wet?: boolean;
+  wetAny?: boolean;
   [key: string]: unknown;
 }
 
@@ -128,7 +132,7 @@ export interface NextAlert {
   offset: number;
 }
 
-/** 数据状态胶囊 */
+/** 数据状态胶囊：label 给 title 悬停看全文，short 是顶栏短词，tone 决定失败态样式 */
 export interface Health {
   label: string;
   short: string;
@@ -136,14 +140,17 @@ export interface Health {
   tone: string;
 }
 
-/** 一条气象预警 */
+/** 一条气象预警；scope=unverified 表示没拿到正文、影响范围未核实 */
 export interface AlarmItem {
+  id?: string;
   level?: string;
   signal?: string;
   title?: string;
   issuer?: string;
   time?: string;
   body?: string;
+  /** 影响范围是否拿正文核实过：没拿到正文只能是 unverified（界面上要标出来） */
+  scope?: "verified" | "unverified";
 }
 
 /** 面板 / 浮动按钮渲染所需的全部数据（main.ts 的 panelData() 产出） */
@@ -189,7 +196,7 @@ export interface CoreApi {
 
 /** ui.ts 用到的 wording.js 接口 */
 export interface WordingApi {
-  weatherOf(day: Day | null | undefined, cfg?: PluginConfig): WxInfo | null;
+  weatherOf(day: Day | null | undefined, cfg?: PluginConfig | null): WxInfo;
   barBrief(day: Day | null, cfg: PluginConfig | null, nowHour: number): BarBrief;
   pickUpcomingSeg(day: Day, nowHour: number): Segment | null;
   dayBrief(day: Day, cfg: PluginConfig | null, nowHour: number): DayBrief;
@@ -217,7 +224,7 @@ export interface CacheEntry {
   };
 }
 
-/** net.fetchWeather 的结果 */
+/** net.fetchWeather 的结果；raw 为 null 时 error 有效，fallback 表示是否已回落 */
 export interface FetchResult {
   raw: RawForecast | null;
   source: string;

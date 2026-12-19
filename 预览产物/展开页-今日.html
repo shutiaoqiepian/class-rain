@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
-<title>展开页预览 · 班级降水预报 v2.2.0 · 今日聚焦</title>
+<title>展开页预览 · 班级降水预报 v2.3.0 · 今日聚焦</title>
 <!-- 本文件由 tools/preview-panel.js 生成，勿手改：
      样式 = lib/ui.js 的 barCss() + panelCss()，DOM = barMarkup() + panelMarkup()，
-     数据 = lib/net.js 本次真实取数（2026-12-13 15:59，HTTPS直连）。
+     数据 = 固定 fixture（离线）（2026-12-19 07:00）。
      视口 768×1014 CSS px（真机实测），面板 85vw×85vh。-->
 <style>html,body{margin:0;padding:0;background:#eef2f7}body{width:768px;height:1014px;overflow:hidden;font-family:'Microsoft YaHei','PingFang SC',sans-serif}</style>
 <style>/* 预览专用：补上公告页自带的 bootstrap-icons 字体，插件本身不带字体 */
@@ -32,11 +32,11 @@
  style="--cr-accent:#2465d6;--cr-tint:#e6effb">
 
     <i class="cr-strip"></i>
-    <div class="cr-ico" id="cr-ico"><i class="bi bi-cloud cr-wx" aria-hidden="true" style="color:#6b88a6"></i></div>
+    <div class="cr-ico" id="cr-ico"><i class="bi bi-cloud-rain cr-wx" aria-hidden="true" style="color:#2465d6"></i></div>
     <div class="cr-main">
-      <div class="cr-title" id="cr-title">可能 细雨如雾</div>
+      <div class="cr-title" id="cr-title">多半 雷雨交加</div>
       <div class="cr-time-row">
-        <div class="cr-time" id="cr-time">全天无雨</div>
+        <div class="cr-time" id="cr-time">15:00–18:00</div>
         <div class="cr-more">展开<i>›</i></div>
       </div>
     </div>
@@ -47,17 +47,17 @@
     <div class="crp-head">
       <div class="crp-titlebox"><div class="crp-title">班级降水预报</div></div>
       <div class="crp-hspace"></div>
-      <div class="crp-state" title="实时数据（HTTPS直连） · 2026-12-13 15:59"><i style="background:#117a52"></i><span>实时</span></div>
+      <div class="crp-state" title="固定 fixture（离线） · 2026-12-19 07:00"><i style="background:#556a80"></i><span>样例</span></div>
       <button class="crp-x" id="crp-reload" title="重新加载">⟳</button>
     </div>
     <div class="crp-body">
       
     <div class="crp-banner" style="background:#e8f0fc">
       <i class="acc" style="background:#2465d6"></i>
-      <span class="crp-bi"><i class="bi bi-cloud cr-wx" aria-hidden="true" style="color:#6b88a6"></i></span>
+      <span class="crp-bi"><i class="bi bi-cloud-rain cr-wx" aria-hidden="true" style="color:#2465d6"></i></span>
       <div class="btxt">
-        <div class="bt" style="color:#2465d6">今天可能有零星小雨（毛毛雨）</div>
-        <div class="bs">下雨概率最高 14%　·　气温 23~28℃</div>
+        <div class="bt" style="color:#2465d6">今天下午3点到晚上6点大概有小雨</div>
+        <div class="bs">最急一小时 0.6 毫米　·　下雨概率最高 78%</div>
       </div>
       <span class="bpill" style="color:#2465d6">伞备用</span>
     </div>
@@ -66,27 +66,27 @@
     <div class="crp-card">
       <div class="crp-ch">
         <span class="crp-day">今日</span>
-        <span class="crp-date">12月13日 周日</span>
-        <span class="crp-chip" style="background:#f3f6fa;color:#3d556b;border-color:#c4d1df">预计雨量 0.6 毫米</span>
+        <span class="crp-date">12月19日 周六</span>
+        <span class="crp-chip" style="background:#e5effc;color:#1b5fb8;border-color:#3b86e0">预计雨量 1.8 毫米</span>
       </div>
       
     <div class="crp-chart"><div class="crp-chead"><div class="ct">24 小时降水量</div><div class="cu">每小时毫米</div><div class="crp-legend"><span>柱色越深 = 雨越大</span></div></div>
-      <div class="crp-nowrow"><span class="crp-nowpill" style="left:62.50%">现在</span></div>
+      <div class="crp-nowrow"><span class="crp-nowpill" style="left:29.17%">现在</span></div>
       <div class="crp-plot">
         
       <i class="crp-band" style="left:29.86%;width:19.79%"></i>
       <b class="crp-bandlbl" style="left:30.86%">上午在校</b>
       <i class="crp-band" style="left:60.42%;width:13.89%"></i>
-      <b class="crp-bandlbl" style="left:63.30%">下午在校</b>
+      <b class="crp-bandlbl" style="left:61.42%">下午在校</b>
       <i class="crp-band" style="left:79.17%;width:12.50%"></i>
       <b class="crp-bandlbl" style="left:80.17%">晚自习</b>
       <i class="crp-grid" style="bottom:50%"></i>
-      <span class="crp-ylab" style="bottom:50%">0.25</span>
+      <span class="crp-ylab" style="bottom:50%">0.5</span>
       <i class="crp-grid" style="bottom:100%"></i>
-      <span class="crp-ylab" style="bottom:100%">0.5</span><i class="crp-vline" style="left:25.00%"></i><i class="crp-vline" style="left:50.00%"></i><i class="crp-vline" style="left:75.00%"></i><i class="crp-base"></i>
-        <i class="crp-nowline" style="left:62.50%"></i>
-        <div class="crp-cols"><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar" style="height:20.0%;background:#4f97e0"></i></div><div class="crp-col"><i class="crp-bar" style="height:20.0%;background:#4f97e0"></i></div><div class="crp-col"><i class="crp-bar" style="height:20.0%;background:#4f97e0"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar" style="height:10.0%;background:#a9bdd1"></i></div><div class="crp-col"><i class="crp-bar" style="height:10.0%;background:#a9bdd1"></i></div><div class="crp-col"><i class="crp-bar" style="height:10.0%;background:#a9bdd1"></i></div><div class="crp-col"><i class="crp-bar" style="height:10.0%;background:#a9bdd1"></i></div></div>
-        <span class="crp-peak r" style="left:61.70%;top:-1.4375em">12:00 峰值 0.1 毫米</span>
+      <span class="crp-ylab" style="bottom:100%">1</span><i class="crp-vline" style="left:25.00%"></i><i class="crp-vline" style="left:50.00%"></i><i class="crp-vline" style="left:75.00%"></i><i class="crp-base"></i>
+        <i class="crp-nowline" style="left:29.17%"></i>
+        <div class="crp-cols"><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar" style="height:60.0%;background:#3b86e0"></i></div><div class="crp-col"><i class="crp-bar" style="height:60.0%;background:#3b86e0"></i></div><div class="crp-col"><i class="crp-bar" style="height:60.0%;background:#3b86e0"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div><div class="crp-col"><i class="crp-bar none"></i></div></div>
+        <span class="crp-peak" style="left:64.58%;top:-1.4375em">15:00 峰值 0.6 毫米</span>
       </div>
       <div class="crp-xlab"><i class="first" style="left:0.00%">00</i><i class="" style="left:25.00%">06</i><i class="" style="left:50.00%">12</i><i class="" style="left:75.00%">18</i><i class="last" style="left:100.00%">24</i></div>
     </div>
@@ -94,16 +94,32 @@
     <details class="crp-more">
       <summary>更多细节</summary>
       <div class="crp-morebody">
-        <div class="g"><span class="k">雨的大小</span><span class="v">零星小雨（地皮刚湿）</span></div><div class="g"><span class="k">气温</span><span class="v">23~28℃</span></div><div class="g"><span class="k">体感最高</span><span class="v">33℃</span></div><div class="g"><span class="k">日出日落</span><span class="v">07:04 / 18:01</span></div>
+        <div class="g"><span class="k">雨的大小</span><span class="v">小雨（淋一会儿衣服会湿）</span></div><div class="g"><span class="k">气温</span><span class="v">21~29℃</span></div><div class="g"><span class="k">体感最高</span><span class="v">31℃</span></div><div class="g"><span class="k">日出日落</span><span class="v">07:05 / 18:02</span></div>
       </div>
     </details>
       <div class="crp-sechead">下雨时段</div>
-      <div class="crp-none">没有正式下雨时段，但 8 个小时可能飘毛毛雨 · 其中毛毛雨累计 0.5 毫米</div>
-    </div><div class="crp-strip"><div class="sl"><b>明天</b><span>12月14日 周一</span></div><div class="sm"><i class="bar" style="height:10.0%;background:#a9bdd1"></i><i class="bar" style="height:10.0%;background:#a9bdd1"></i><i class="bar" style="height:20.0%;background:#4f97e0"></i><i class="bar" style="height:20.0%;background:#4f97e0"></i><i class="bar" style="height:20.0%;background:#4f97e0"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:20.0%;background:#4f97e0"></i><i class="bar" style="height:40.0%;background:#4f97e0"></i><i class="bar" style="height:40.0%;background:#4f97e0"></i><i class="bar" style="height:20.0%;background:#4f97e0"></i><i class="bar" style="height:20.0%;background:#4f97e0"></i><i class="bar" style="height:30.0%;background:#4f97e0"></i><i class="bar" style="height:20.0%;background:#4f97e0"></i><i class="bar" style="height:30.0%;background:#4f97e0"></i><i class="bar" style="height:30.0%;background:#4f97e0"></i><i class="bar" style="height:20.0%;background:#4f97e0"></i><i class="bar" style="height:10.0%;background:#a9bdd1"></i><i class="bar" style="height:20.0%;background:#4f97e0"></i><i class="bar" style="height:10.0%;background:#a9bdd1"></i><i class="bar" style="height:20.0%;background:#4f97e0"></i><i class="now" style="left:62.50%"></i></div><div class="st"><b>明天凌晨2点到5点大概有零星小雨</b></div><button class="sb" id="crp-swap" data-day="1">看明天</button></div>
+      
+        <div class="crp-seg">
+          <i class="acc" style="background:#3b86e0"></i>
+          <div class="r1">
+            <span class="t1">15:00–18:00</span>
+            
+            <span class="thunder">⚡ 可能打雷</span>
+            <span class="dur">共 3 小时</span>
+            <span class="p1">下雨概率 <b>78%</b></span>
+          </div>
+          <div class="r2"><span class="t2">在校时段</span></div>
+        </div>
+    </div><div class="crp-strip">
+    <div class="sl"><b>明天</b><span>12月20日 周日</span></div>
+    <div class="sm"><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:60.0%;background:#3b86e0"></i><i class="bar" style="height:60.0%;background:#3b86e0"></i><i class="bar" style="height:60.0%;background:#3b86e0"></i><i class="bar" style="height:60.0%;background:#3b86e0"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i><i class="bar" style="height:0.125em;background:#c4d1df"></i></div>
+    <div class="st"><b>明天下午3点到晚上6点大概有小雨</b></div>
+    <button class="sb" id="crp-swap" data-day="1">看明天</button>
+  </div>
     </div>
     
     <div class="crp-foot">
-      <div class="crp-credit"><b>降水预报非气象局官方预警，以学校通知为准</b><span class="sep">·</span><span class="crp-stamp">12-13 15:59</span><span class="sep">·</span><span class="author">2027届10班 薯条切片</span></div>
+      <div class="crp-credit"><b>降水预报非气象局官方预警，以学校通知为准</b><span class="sep">·</span><span class="crp-stamp">12-19 17:31</span><span class="sep">·</span><span class="author">2027届10班 薯条切片</span></div>
       <div class="crp-actions">
         <span class="crp-auto" id="crp-auto">10:00 后自动关闭</span>
         <button class="crp-infobtn" id="crp-info">关于此插件</button>

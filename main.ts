@@ -1,4 +1,6 @@
 "use strict";
+import type { AnnoAPI, AnnoElement, AnnoWebviewReadyState } from "./lib/anno-sdk";
+import type { PluginConfig, Day, Banner, AlarmItem, PanelData } from "./lib/types";
 /**
  * class-rain —— 班级降水预报 · 公告栏插件
  *
@@ -13,75 +15,83 @@
  * 铁律：公告页不能执行脚本。交互一律 addEventListener 绑元素 id，
  * 不能用 onclick=""，也不能用元素级 querySelector（SDK v1 缺陷，恒返回空）。
  */
-const C = require("./lib/core.js");
-const W = require("./lib/wording.js");
-const N = require("./lib/net.js");
-const U = require("./lib/ui.js");
-const A = require("./lib/alarm.js");
-const CFG = require("./lib/config.js");
+import C = require("./lib/core");
+import W = require("./lib/wording");
+import N = require("./lib/net");
+import U = require("./lib/ui");
+import A = require("./lib/alarm");
+import CFG = require("./lib/config");
 
 const PLUGIN_ID = "class-rain";
 
 /** 配置 = lib/config.ts 的 DEFAULTS + plugin.config.json 覆盖；这里只补在校时段 */
-function loadConfig(): any {
-  const cfg: any = CFG.defaultConfig();
+function loadConfig(): PluginConfig {
+  const cfg: PluginConfig = CFG.defaultConfig();
   cfg._school_hours = C.schoolHoursOf(cfg);
   return cfg;
 }
 
 /* ------------------------------------------------------------------ 状态 */
-let annoRef: any = null;
-let config: any = null;
+let annoRef: AnnoAPI | null = null;
+let config: PluginConfig | null = null;
 let destroyed = false;
+let lifecycleId = 0;   /* 同模块实例重复 initialize 时，旧请求凭这个号作废 */
 
-let days: any = null;
-let banner: any = null;
+let days: Day[] | null = null;
+let banner: Banner | null = null;
 let health: { label: string; short: string; color: string; tone: string } = { label: "正在取数…", short: "失败", color: "#7c8fa3", tone: "warn" };
 let fetchedAt = "";
 let source = "";
-/* A-1 / A-2（2026-12-06）：留证——这次实际用的模型 id、实际请求的完整网址 */
+/* 留证：这次实际用的模型 id、实际请求的完整网址 */
 let model = "";
 let sourceUrl = "";
 let lastError = "";
-/* DATA-002（2026-12-06）：区分「实时 / 缓存 / 过期缓存 / 无数据」四态。
+/* 区分「实时 / 缓存 / 过期缓存 / 无数据」四态。
    原来 healthOf() 只判有没有数据，过期缓存会落进绿色「实时数据」分支。 */
 let dataKind = "none";      /* live | cache | stale | none */
 let cacheAgeH: number | null = null;
-let alarmNote = "";         /* ROBUST-001：预警获取失败时的界面提示 */
-let alarm: any[] = [];
+let alarmNote = "";         /* 预警获取失败时的界面提示 */
+let alarm: AlarmItem[] = [];
 let alarmAt = 0;
 let viewDay = 0;
 
-let barEl: any = null, styleEl: any = null, maskEl: any = null, panelEl: any = null, infoEl: any = null;
-let mountedGen = -1, mountedSession: any = null, mountToken = 0;
-let unbindBar: any = null, unbindMask: any = null, unbindInfo: any = null, unbindPanel: any[] = [];
+let barEl: AnnoElement | null = null, styleEl: AnnoElement | null = null, maskEl: AnnoElement | null = null, panelEl: AnnoElement | null = null, infoEl: AnnoElement | null = null;
+let mountedGen = -1, mountedSession: string | null = null, mountToken = 0;
+let unbindBar: (() => void | Promise<void>) | null = null, unbindMask: (() => void | Promise<void>) | null = null, unbindInfo: (() => void | Promise<void>) | null = null, unbindPanel: Array<() => void | Promise<void>> = [];
 /* 主程序事件订阅的取消函数（anno.events.on 返回同步函数），destroy 时统一取消 */
-let offHostEvents: any[] = [];
+let offHostEvents: Array<() => void> = [];
 let panelOpen = false, infoOpen = false;
-/* ROBUST-003：双击/连击时第二次点击会在 panelOpen 变 true 之前进来，插出第二个面板 */
+/* 双击/连击时第二次点击会在 panelOpen 变 true 之前进来，插出第二个面板 */
 let openingPanel = false;
+let closingPanel = false;
 /* 幽灵点击防护：面板刚插入时，正在途中的那次点击会被新订阅的监听器再收到一遍，
    表现为「点一下摘要条，面板自己又切了一次天」。冷却期内一律忽略。 */
 let panelGuardUntil = 0;
-let pollTimer: any = null;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+function errText(e: unknown): string {
+  if (e && typeof e === "object" && "message" in e) return String((e as { message?: unknown }).message);
+  return String(e);
+}
 
 function safeLog(level: string, msg: string) {
   try {
-    if (annoRef && annoRef.logger && typeof annoRef.logger[level] === "function") {
-      annoRef.logger[level]("[class-rain] " + msg);
-    }
-  } catch (e: any) { /* 日志失败不影响主流程 */ }
+    if (!annoRef) return;
+    const lg = annoRef.logger;
+    const fn = level === "error" ? lg.error : level === "warn" ? lg.warn : level === "info" ? lg.info : lg.debug;
+    fn.call(lg, "[class-rain] " + msg);
+  } catch (e: unknown) { /* 日志失败不影响主流程 */ }
 }
 
-function readyState() {
-  try { return annoRef.mainwindow.webview.readyState; } catch (e: any) { return null; }
+function readyState(): AnnoWebviewReadyState | null {
+  try { return annoRef ? annoRef.mainwindow.webview.readyState : null; } catch (e: unknown) { return null; }
 }
 function mountAllowed() {
   const st = readyState();
   return !!(st && st.mountAllowed);
 }
 
-/* FUNC-003：统一按北京时间（UTC+8）判定「今天 / 现在」，不再跟本机时区走。
+/* 统一按北京时间（UTC+8）判定「今天 / 现在」，不再跟本机时区走。
    取数接口已经固定 timezone=Asia/Shanghai，两边口径就一致了。
    在 +8 的机器上行为与改前完全相同；机器时区被改成别的也不会错位。 */
 function bjParts() {
@@ -100,9 +110,8 @@ function windowWidth() {
 }
 
 function recompute() {
-  if (!days) return;
-  /* 2026-12-11（用户定「摘要只显示当日的」）：用 bannerTextsToday 包一层。
-     内部仍调用原来的 bannerTexts，只在「横幅本来会指向明天」时改成只报今天。 */
+  if (!days || !config) return;
+  /* 摘要只显示当日的：今天有有效数据时统一用 dayBrief(今天)，今天无效才回退 bannerTexts。 */
   banner = W.bannerTextsToday(days, config, nowHour(), windowWidth(), fetchedAt, lastError, nowHourFrac());
 }
 
@@ -113,7 +122,7 @@ function healthOf() {
   if (C.bannerNoData(days, fetchedAt)) {
     return { label: "没有可用数据 · " + (fetchedAt || "未知"), short: "失败", color: "#a85000", tone: "bad" };
   }
-  /* DATA-002：过期缓存必须标橙色并写明「已过期 N 小时」，绝不能落进绿色「实时数据」 */
+  /* 过期缓存必须标橙色并写明「已过期 N 小时」，绝不能落进绿色「实时数据」 */
   if (dataKind === "stale") {
     const h = cacheAgeH === null ? "?" : Math.round(cacheAgeH);
     return { label: "缓存数据（已过期 " + h + " 小时） · " + (fetchedAt || "时间未知"), short: "过期", color: "#a85000", tone: "warn" };
@@ -124,28 +133,32 @@ function healthOf() {
   return { label: "实时数据（" + (source || "未知通路") + "） · " + fetchedAt, short: "实时", color: "#117a52", tone: "ok" };
 }
 
-let refreshPromise: any = null;
+let refreshPromise: Promise<void> | null = null;
 
 function refresh() {
   if (refreshPromise) return refreshPromise;
-  refreshPromise = doRefresh().finally(function () {
-    refreshPromise = null;
-  });
+  let p: Promise<void>;
+  p = doRefresh().finally(function () { if (refreshPromise === p) refreshPromise = null; });
+  refreshPromise = p;
   return refreshPromise;
 }
 
 async function doRefresh() {
   if (destroyed) return;
+  const cfg = config;
+  if (!cfg) return;
+  const life = lifecycleId;
   safeLog("info", "开始取数");
-  try {   /* ROBUST-008：整条刷新链路兜住异常，避免 unhandled rejection */
-  const res = await N.fetchWeather(config, function (round: number, sec: number) {
+  try {   /* 整条刷新链路兜住异常，避免 unhandled rejection */
+  const res = await N.fetchWeather(cfg, function (round: number, sec: number) {
     health = { label: "正在重试取数 · 第 " + round + " 轮 · " + sec + " 秒", short: "失败", color: "#a85000", tone: "warn" };
     void paintBar();
   });
 
-  if (destroyed) return;   /* ROBUST-007：卸载后不再写缓存、不再渲染 */
+  if (destroyed || life !== lifecycleId) return;   /* 卸载后不再写缓存、不再渲染 */
   if (res.raw) {
-    days = C.buildDays(res.raw, config);
+    const builtDays: Day[] = C.buildDays(res.raw, cfg);
+    days = builtDays;
     fetchedAt = res.fetchedAt;
     source = res.source;
     model = res.model || "";
@@ -153,22 +166,22 @@ async function doRefresh() {
     lastError = "";
     dataKind = "live";
     cacheAgeH = null;
-    /* A-1 / A-2：把请求网址、实际模型、通路、取数时间一起写进缓存，事后可复查 */
+    /* 把请求网址、实际模型、通路、取数时间一起写进缓存，事后可复查 */
     N.saveCache(res.raw, res.fetchedAt, res.source, { model: model, url: sourceUrl, transport: res.source });
     safeLog("info", "取数成功 " + res.source + "（模型 " + (model || "未知") + (res.fallback ? "，主模型失败已回落" : "") + "） · 今日 " +
-      days[0].total_mm + "mm / 次日 " + days[1].total_mm + "mm");
+      builtDays[0].total_mm + "mm / 次日 " + builtDays[1].total_mm + "mm");
   } else {
     const cache = N.loadCache();
     if (cache) {
-      days = C.buildDays(cache.raw, config);
+      days = C.buildDays(cache.raw, cfg);
       fetchedAt = cache.fetched_at || "";
-      /* FUNC-006：统一成「缓存（<原通路>）」，避免与实时串「实时数据（通路）」混淆；
+      /* 统一成「缓存（<原通路>）」，避免与实时串「实时数据（通路）」混淆；
          真正的文案判定在 healthOf()，这里只负责把「这是缓存」这件事表达清楚。 */
       source = "缓存（" + (cache.source || "未知通路") + "）";
-      const cm = N.cacheMeta(cache);       /* A-1 / A-2：页脚照样写得出当时用的模型 */
+      const cm = N.cacheMeta(cache);       /* 页脚照样写得出当时用的模型 */
       model = cm.model; sourceUrl = cm.url;
       cacheAgeH = N.cacheAgeHours(cache);
-      dataKind = N.isStale(cache) ? "stale" : "cache";
+      dataKind = N.isStale(cache, cfg.staleHours) ? "stale" : "cache";
       lastError = dataKind === "stale" ? "数据已过期" : "";
       safeLog("warn", "取数失败，改用缓存：" + res.error);
     } else {
@@ -183,24 +196,46 @@ async function doRefresh() {
   recompute();
   await paintBar();
   if (panelOpen) await renderPanel();
-  } catch (e: any) {
-    safeLog("warn", "取数流程异常：" + String(e && e.message));
+  } catch (e: unknown) {
+    if (destroyed || life !== lifecycleId) return;
+    safeLog("warn", "取数流程异常：" + errText(e));
     health = { label: "取数异常 · 稍后自动重试", short: "失败", color: "#a85000", tone: "warn" };
     try { await paintBar(); } catch (e2) { /* ignore */ }
   }
 }
 
 /* ------------------------------------------------------------------ 气象预警（失败静默） */
-async function refreshAlarm(force?: boolean) {
-  if (!config.alarm_enabled) return;
-  if (!force && Date.now() - alarmAt < 20 * 60000) return;
+let alarmInflight: Promise<void> | null = null;
+let alarmSeq = 0;
+const ALARM_DEDUP_MS = 20 * 60 * 1000;
+
+function refreshAlarm(force?: boolean): Promise<void> {
+  const cfg = config;
+  if (!cfg) return Promise.resolve();
+  if (!cfg.alarm_enabled) return Promise.resolve();
+  if (!force && Date.now() - alarmAt < ALARM_DEDUP_MS) return Promise.resolve();
+  if (alarmInflight) return alarmInflight;   /* 同一时刻只有一个预警请求 */
+  const seq = ++alarmSeq;
+  const p = alarmRun(seq, cfg);
+  alarmInflight = p;
+  void p.finally(function () { if (alarmInflight === p) alarmInflight = null; }).catch(function () {});
+  return p;
+}
+
+async function alarmRun(seq: number, cfg: PluginConfig): Promise<void> {
+  /* 超过 alarm_cache_minutes 的旧预警不能继续当「当前预警」展示 */
+  if (alarm.length && alarmAt && Date.now() - alarmAt > cfg.alarm_cache_minutes * 60000) {
+    alarm = [];
+    alarmAt = 0;
+    alarmNote = "预警信息已过期，正在重新获取";
+  }
   try {
-    const items = await A.fetchAlarms(config);
-    if (destroyed) return;   /* ROBUST-007：卸载后在途请求直接丢弃 */
+    const items = await A.fetchAlarms(cfg);
+    if (destroyed || seq !== alarmSeq) return;   /* 过期响应直接丢弃 */
     const fresh = items || [];
-    /* 2026-12-11（真机发现）：nmc 有一次成功返回空列表，把已有的 1 条预警覆盖成 0 条，
+    /* 真机曾出现：nmc 返回空列表把已有预警覆盖成 0 条，
        紧接着刷新就没了；但直接 curl 同一接口三次都稳定返回那 1 条。
-       这是接口短时抖动，不是「今天真的没预警」。按「宁可漏报不可误报」和 ROBUST-001：
+       这是接口短时抖动，不是「今天真的没预警」。按「宁可漏报不可误报」：
        空结果时先看缓存里有没有还没过期的预警，有就保留旧预警、写明是上次的，不要清掉。 */
     if (!fresh.length && alarm.length) {
       alarmNote = "这次预警接口没有返回，显示的还是上次预警" +
@@ -211,28 +246,30 @@ async function refreshAlarm(force?: boolean) {
     }
     alarm = fresh;
     alarmAt = Date.now();
-    alarmNote = "";   /* ROBUST-001：取数成功，撤掉失败提示 */
+    alarmNote = "";   /* 取数成功，撤掉失败提示 */
     A.saveCache(alarm);
     safeLog("info", "气象预警 " + alarm.length + " 条" +
-      (alarm.length ? "：" + alarm.map(function (a: any) { return a.level + a.signal; }).join("、") : ""));
-  } catch (e: any) {
-    safeLog("warn", "预警获取失败（不影响降水）：" + String(e && e.message));
-    /* ROBUST-001：旧预警保留（上面 try 里失败时不会覆盖），这里只在完全为空时兜底读缓存，
+      (alarm.length ? "：" + alarm.map(function (a: AlarmItem) { return (a.level || "") + (a.signal || ""); }).join("、") : ""));
+  } catch (e: unknown) {
+    if (destroyed || seq !== alarmSeq) return;
+    safeLog("warn", "预警获取失败（不影响降水）：" + errText(e));
+    /* 旧预警保留（上面 try 里失败时不会覆盖），这里只在完全为空时兜底读缓存，
        并在界面上说清楚「这是上次的预警」——否则学生会以为今天没有预警。 */
     let fromCache = false;
     if (!alarm.length) {
-      const c = A.loadCache(config.alarm_cache_minutes);
-      if (c) { alarm = c; fromCache = true; }
+      const c = A.loadCache(cfg.alarm_cache_minutes);
+      if (c) { alarm = c; alarmAt = A.cacheTime(); fromCache = true; }
     }
     alarmNote = alarm.length
       ? "预警获取失败，显示的是上次预警" + (alarmAt ? "（" + alarmTimeText(alarmAt) + "）" : "")
       : "预警获取失败，暂时没有预警信息";
     if (fromCache) safeLog("info", "改用预警缓存 " + alarm.length + " 条");
   }
+  if (destroyed || seq !== alarmSeq) return;
   if (panelOpen) await renderPanel();
 }
 
-/** ROBUST-001：把时间戳写成「HH:MM」，用于「显示的是上次预警（10:25）」 */
+/** 把时间戳写成「M月D日 HH:MM」（如「12月18日 10:25」） */
 function alarmTimeText(ms: number) {
   const d = new Date(ms);
   const p = (n: number) => String(n).padStart(2, "0");
@@ -242,12 +279,13 @@ function alarmTimeText(ms: number) {
 /* ------------------------------------------------------------------ 浮动按钮 */
 /* 浮动按钮不占版面：不改 body 的 padding / transform / margin。
    旧版本贴底时曾给 body 补过 76px padding-bottom，这里在挂载时清零。 */
-/* SEC-005（2026-12-06）：旧版本贴底时曾给 body 补过 76px padding-bottom，
+/* 旧版本贴底时曾给 body 补过 76px padding-bottom，
  *   这里原来无条件写回 0px——等于插件单方面改宿主页面的版式。
  *   现在只在「body 当前的 padding-bottom 确实是我们历史上写过的那 76px」时才清零，
  *   页面自己的内边距一律不碰。浮动卡片本身是 position:fixed + z-index，不占正文流，
  *   所以不清零也不会压短公告内容。 */
 async function clearBodyPadding() {
+  if (!annoRef) return;
   try {
     const dom = annoRef.mainwindow.webview.dom;
     const body = await dom.querySelector("body");
@@ -258,29 +296,36 @@ async function clearBodyPadding() {
       await body.setStyle("padding-bottom", "0px");
       safeLog("info", "清掉历史遗留的 body padding-bottom:76px");
     }
-  } catch (e: any) { safeLog("warn", "清理 body 内边距失败：" + String(e && e.message)); }
+  } catch (e: unknown) { safeLog("warn", "清理 body 内边距失败：" + errText(e)); }
 }
 
 async function unmount() {
-  /* COMPAT-002：unmount 时如果数据说明还开着，这条订阅也要退掉 */
+  mountToken++;   /* 让还在 await 里的挂载/开面板流程立刻作废 */
+  autoCloseStop();   /* 卸载/刷新时不能留下自动关闭的 interval */
+  /* unmount 时如果数据说明还开着，这条订阅也要退掉 */
   const offs = [unbindBar, unbindMask, unbindInfo].concat(unbindPanel);
-  for (const off of offs) { if (off) { try { await off(); } catch (e: any) { /* ignore */ } } }
+  for (const off of offs) { if (off) { try { await off(); } catch (e: unknown) { /* ignore */ } } }
   unbindBar = null; unbindMask = null; unbindInfo = null; unbindPanel = [];
   const els = [infoEl, panelEl, maskEl, barEl, styleEl];
-  for (const el of els) { if (el) { try { await el.remove(); } catch (e: any) { /* ignore */ } } }
+  for (const el of els) { if (el) { try { await el.remove(); } catch (e: unknown) { /* ignore */ } } }
   infoEl = panelEl = maskEl = barEl = styleEl = null;
   panelOpen = false; infoOpen = false;
   mountedGen = -1; mountedSession = null;
 }
 
 async function paintBar() {
-  if (!barEl || !banner) return;
+  if (!barEl || !banner || !annoRef) return;
   try {
     const dom = annoRef.mainwindow.webview.dom;
-    /* ROBUST-002：没有数据时不要用 barBrief 的默认文案覆盖掉失败态，
+    /* 没有数据时不要用 barBrief 的默认文案覆盖掉失败态，
        barMarkup() 已经按 health.tone 渲染了「取数失败 / 正在取数」。 */
-    if (!days) return;
-    /* 2026-12-11：补 nowHour——按钮只提示当天还没发生的降水，已下完的段不再报 */
+    if (!days) {
+      /* 首次取数失败时 days 一直是 null，旧代码在这里直接 return，
+         按钮永远停在「正在取数…」。这里按 health 重画整块按钮（点击监听在 barEl 上，不受影响）。 */
+      await barEl.setInnerHTML(U.barMarkup({ banner: banner, health: health, days: [] }, nowHour(), config || undefined));
+      return;
+    }
+    /* 补 nowHour：按钮只提示当天还没发生的降水，已下完的段不再报 */
     const brief = W.barBrief(days[0], config, nowHour());
     const t = await dom.querySelector("#cr-title");
     if (destroyed || !annoRef || !barEl) return;
@@ -296,87 +341,126 @@ async function paintBar() {
       const wx = W.weatherOf((days && days[0]) || null, config);
       await ico.setInnerHTML(U.wxIconHtml(wx));
     }
-  } catch (e: any) { safeLog("warn", "刷新摘要条文字失败：" + String(e && e.message)); }
+  } catch (e: unknown) { safeLog("warn", "刷新摘要条文字失败：" + errText(e)); }
 }
 
 async function mount() {
-  if (!annoRef || destroyed) return;
+  const cfg = config;
+  if (!annoRef || destroyed || !cfg) return;
   if (!mountAllowed()) return;
   const st = readyState();
+  if (!st) return;
   if (barEl && mountedGen === st.pageGeneration && mountedSession === st.sessionId) return;
   if (barEl) await unmount();
+  if (destroyed || !annoRef) return;
 
   const token = ++mountToken;
   const dom = annoRef.mainwindow.webview.dom;
+  const stale = function () { return destroyed || token !== mountToken || !mountAllowed(); };
   let root;
   try { root = await dom.getRoot(); }
-  catch (e: any) { safeLog("warn", "拿不到公告页根节点：" + String(e && e.message)); return; }
-  if (token !== mountToken || !mountAllowed()) return;
+  catch (e: unknown) { safeLog("warn", "拿不到公告页根节点：" + errText(e)); return; }
+  if (stale()) return;
 
   try {
     const style = await dom.createElement("style");
     await style.setAttribute("id", U.STYLE_ID);
-    await style.setTextContent(U.barCss(config) + U.panelCss());
-    if (token !== mountToken) return;
+    await style.setTextContent(U.barCss(cfg) + U.panelCss());
+    if (stale()) return;
     await root.appendChild(style);
     styleEl = style;
+    if (stale()) {
+      try { await style.remove(); } catch (e: unknown) { /* ignore */ }
+      styleEl = null;
+      return;
+    }
 
     if (!banner) recompute();
-    if (!banner) banner = W.bannerTextsToday(null, config, nowHour(), windowWidth(), "", lastError, nowHourFrac());
+    const bnr: Banner = banner || W.bannerTextsToday(null, cfg, nowHour(), windowWidth(), "", lastError, nowHourFrac());
+    banner = bnr;
 
     const bar = await dom.createElement("div");
     await bar.setAttribute("id", U.BAR_ID);
     await bar.setAttribute("data-anno-plugin", PLUGIN_ID);
     await bar.setAttribute("role", "button");
     await bar.setAttribute("title", "点击展开班级降水预报");
-    await bar.setStyle("--cr-accent", banner.accent);
-    await bar.setStyle("--cr-tint", U.tintFor(banner.accent));
-    await bar.setInnerHTML(U.barMarkup({ banner: banner, health: health, days: days }, nowHour()));
+    await bar.setStyle("--cr-accent", bnr.accent);
+    await bar.setStyle("--cr-tint", U.tintFor(bnr.accent));
+    await bar.setInnerHTML(U.barMarkup({ banner: bnr, health: health, days: days || [] }, nowHour(), cfg));
 
-    if (token !== mountToken || !mountAllowed()) {
-      try { await style.remove(); } catch (e: any) { /* ignore */ }
+    if (stale()) {
+      try { await style.remove(); } catch (e: unknown) { /* ignore */ }
       styleEl = null;
       return;
     }
     await root.appendChild(bar);
+    if (stale()) {
+      try { await bar.remove(); } catch (e: unknown) { /* ignore */ }
+      try { await style.remove(); } catch (e: unknown) { /* ignore */ }
+      styleEl = null;
+      return;
+    }
     barEl = bar;   /* 先登记再 await：clearBodyPadding() 期间被卸载/重挂时，unmount() 才删得掉 */
     /* 浮动按钮不占版面：靠 z-index 浮在公告内容之上，body 的 padding 必须归零
        （旧版本贴底时加过 76px，这里主动清掉，避免公告内容被永久压短） */
     await clearBodyPadding();
+    if (stale()) return;
 
-    unbindBar = await bar.addEventListener("click", function () {
-      void openPanel().catch(function (e) { safeLog("warn", "点击处理失败：" + String(e && e.message)); });
+    const offBar = await bar.addEventListener("click", function () {
+      void openPanel().catch(function (e) { safeLog("warn", "点击处理失败：" + errText(e)); });
     });
+    if (stale()) { try { await offBar(); } catch (e: unknown) { /* ignore */ } return; }
+    unbindBar = offBar;
     /* 挂载瞬间可能数据后到：补刷一次，避免按钮停在「正在取数」 */
     await paintBar();
+    if (stale()) return;
     mountedGen = st.pageGeneration;
     mountedSession = st.sessionId;
     safeLog("info", "摘要条已挂载 pageGeneration=" + st.pageGeneration + " 数据源=" + (source || "缓存"));
-  } catch (e: any) {
-    safeLog("error", "挂载摘要条失败：" + String(e && e.message));
+  } catch (e: unknown) {
+    safeLog("error", "挂载摘要条失败：" + errText(e));
     await unmount();
   }
 }
 
 /* ------------------------------------------------------------------ 面板 */
-/**
- * 面板设计高度 = 设计宽度 x 窗口高宽比。
- * 面板与公告栏窗口同比例，缩放到 80% 后四边留白均匀，
- * 内部柱状图自动拉伸填满，不会一边空一大块。
- */
-function panelData() {
+interface PanelDataInput {
+  banner: Banner;
+  days: Day[];
+  health: PanelData["health"];
+  viewDay?: number;
+  alarm?: AlarmItem[] | null;
+  alarmNote?: string;
+  model?: string;
+  sourceUrl?: string;
+  fetchedAt?: string;
+  source?: string;
+}
+
+/** 纯数据组装：main 的 panelData() 与 tools/preview-panel.js 共用同一份 */
+function buildPanelData(input: PanelDataInput): PanelData {
   return {
-    banner: banner, days: days, viewDay: viewDay, alarm: alarm,
-    health: { label: health.label, short: health.short, color: health.color },
-    alarmNote: alarmNote,
-    model: model,            /* B-3：页脚显示「数据来源 Open-Meteo · 模型 X」 */
-    sourceUrl: sourceUrl,    /* A-1：「关于此插件」里可看到本次完整请求网址 */
-    fetchedAt: fetchedAt,    /* 「关于此插件」第五节的「本次请求」行 */
-    source: source,          /* 取数通路（HTTPS直连等） */
+    banner: input.banner,
+    days: input.days,
+    viewDay: input.viewDay || 0,
+    alarm: input.alarm || [],
+    health: input.health,
+    alarmNote: input.alarmNote || "",
+    model: input.model || "",
+    sourceUrl: input.sourceUrl || "",
+    fetchedAt: input.fetchedAt || "",
+    source: input.source || "",
   };
 }
 
-/** A− / A+：改字号倍率 → 存起来 → 重绘面板 */
+function panelData(): PanelData | null {
+  if (!days || !banner) return null;
+  return buildPanelData({
+    banner: banner, days: days, health: health, viewDay: viewDay,
+    alarm: alarm, alarmNote: alarmNote, model: model,
+    sourceUrl: sourceUrl, fetchedAt: fetchedAt, source: source,
+  });
+}
 
 /* 同一时刻只允许一次重绘：点 ⟳ 会让 refresh() 与 refreshAlarm() 各调一次 renderPanel，
    两条链交错时第二次的 `unbindPanel = []` 会抹掉第一次 bindPanel() 刚登记的取消函数，
@@ -384,19 +468,21 @@ function panelData() {
 let renderingPanel = false, rerenderWanted = false;
 
 async function renderPanel() {
-  if (!panelEl || !days) return;
+  const cfg = config;
+  if (!panelEl || !days || !cfg) return;
   if (renderingPanel) { rerenderWanted = true; return; }
   renderingPanel = true;
   try {
     const offs = unbindPanel.slice();
-    for (const off of offs) { try { await off(); } catch (e: any) { /* ignore */ } }
+    for (const off of offs) { try { await off(); } catch (e: unknown) { /* ignore */ } }
     unbindPanel = [];
     const data = panelData();
-    await panelEl.setInnerHTML(U.panelMarkup(data, config, nowHour()));
+    if (!data) return;
+    await panelEl.setInnerHTML(U.panelMarkup(data, cfg, nowHour()));
     if (destroyed || !annoRef || !panelEl) return;
     panelGuardUntil = Date.now() + 500;
     await bindPanel();
-  } catch (e: any) { safeLog("warn", "重绘面板失败：" + String(e && e.message)); }
+  } catch (e: unknown) { safeLog("warn", "重绘面板失败：" + errText(e)); }
   finally {
     renderingPanel = false;
     /* 期间又有人要重绘（切日 / 再点一次 ⟳）：补一次，状态以最后一次为准 */
@@ -409,7 +495,7 @@ async function renderPanel() {
 
 /* ------------------------------ 展开页 10 分钟自动关闭 ------------------------------ */
 const AUTO_CLOSE_MS = 10 * 60 * 1000;
-let autoCloseTimer: any = null, autoCloseEnd = 0, autoCloseLeft = 0;
+let autoCloseTimer: ReturnType<typeof setTimeout> | null = null, autoCloseEnd = 0, autoCloseLeft = 0;
 
 function autoLeftText(ms: number) {
   const sec = Math.max(0, Math.ceil(ms / 1000));
@@ -419,11 +505,12 @@ function autoLeftText(ms: number) {
 }
 
 async function paintAutoLeft(ms: number) {
+  if (!annoRef) return;
   try {
     const dom = annoRef.mainwindow.webview.dom;
     const el = await dom.querySelector("#crp-auto");
     if (el) await el.setTextContent(autoLeftText(ms));
-  } catch (e: any) { /* 面板已重绘/关闭，忽略 */ }
+  } catch (e: unknown) { /* 面板已重绘/关闭，忽略 */ }
 }
 
 function autoCloseStop() {
@@ -451,20 +538,21 @@ function autoCloseStart(ms: number) {
 }
 
 async function bindPanel() {
+  if (!annoRef) return;
   const dom = annoRef.mainwindow.webview.dom;
-  const attach = async function (sel: string, fn: any) {
+  const attach = async function (sel: string, fn: (ev: unknown) => void | Promise<void>) {
     try {
       const el = await dom.querySelector(sel);
       if (!el) return;
-      const wrapped = function (ev: any) {
+      const wrapped = function (ev: unknown) {
         if (Date.now() < panelGuardUntil) return;   // 幽灵点击：丢弃
         return fn(ev);
       };
       unbindPanel.push(await el.addEventListener("click", wrapped));
-    } catch (e: any) {
+    } catch (e: unknown) {
       /* 订阅被拒绝（最常见的是撞满 64 条上限）不能当「元素不存在」吞掉：
          按钮会静默点不动，事后无从排查。 */
-      safeLog("warn", "绑定 " + sel + " 失败：" + String(e && e.message));
+      safeLog("warn", "绑定 " + sel + " 失败：" + errText(e));
     }
   };
   await attach("#crp-close", function () { void closePanel(); });
@@ -480,14 +568,17 @@ async function bindPanel() {
 async function openPanel() {
   if (!annoRef || destroyed || !mountAllowed()) return;
   if (panelOpen) { await renderPanel(); return; }
-  /* ROBUST-002（2026-12-06）：没有数据时不再「点了没反应」，改成打开错误面板 + 重试按钮。
+  const token = mountToken;
+  const stale = function () { return destroyed || token !== mountToken || !annoRef; };
+  /* 没有数据时不再「点了没反应」，改成打开错误面板 + 重试按钮。
      注意必须放在 openingPanel 判定之前，否则失败态永远点不开。 */
-  if (!days) {
+  if (!days || !days.some(function (d: Day) { return d.valid; })) {
     if (openingPanel) return;
     openingPanel = true;
     const dom = annoRef.mainwindow.webview.dom;
     try {
       const root = await dom.getRoot();
+      if (stale()) return;
       const mask = await dom.createElement("div");
       await mask.setAttribute("id", "cr-mask");
       const panel = await dom.createElement("div");
@@ -495,12 +586,22 @@ async function openPanel() {
       await panel.setAttribute("data-anno-plugin", PLUGIN_ID);
       await panel.setAttribute("role", "dialog");
       await panel.setInnerHTML(U.errorPanelMarkup(lastError));
+      if (stale()) return;
       await root.appendChild(mask);
       maskEl = mask;   /* 理由同下面正常分支：一进 DOM 就登记，打断时 unmount() 才删得掉 */
-      if (destroyed || !annoRef) return;
+      if (stale()) {
+        try { await mask.remove(); } catch (e: unknown) { /* ignore */ }
+        maskEl = null;
+        return;
+      }
       await root.appendChild(panel);
       panelEl = panel;
-      if (destroyed || !annoRef) return;
+      if (stale()) {
+        try { await panel.remove(); } catch (e: unknown) { /* ignore */ }
+        try { await mask.remove(); } catch (e: unknown) { /* ignore */ }
+        panelEl = null; maskEl = null;
+        return;
+      }
       panelOpen = true;
       panelGuardUntil = Date.now() + 500;
       await bindPanel();
@@ -513,43 +614,56 @@ async function openPanel() {
       }
       unbindMask = await mask.addEventListener("click", function () { void closePanel(); });
       safeLog("info", "无数据，已打开错误面板");
-    } catch (e: any) {
-      safeLog("warn", "打开错误面板失败：" + String(e && e.message));
+    } catch (e: unknown) {
+      safeLog("warn", "打开错误面板失败：" + errText(e));
       await closePanel();
     } finally {
       openingPanel = false;
     }
     return;
   }
-  if (openingPanel) return;          /* ROBUST-003：开面板途中再来一次点击，直接丢掉 */
+  if (openingPanel) return;          /* 开面板途中再来一次点击，直接丢掉 */
   openingPanel = true;
   const dom = annoRef.mainwindow.webview.dom;
   try {
     const root = await dom.getRoot();
+    if (stale()) return;
     const mask = await dom.createElement("div");
     await mask.setAttribute("id", "cr-mask");
     const panel = await dom.createElement("div");
     await panel.setAttribute("id", U.PANEL_ID);
     await panel.setAttribute("data-anno-plugin", PLUGIN_ID);
     await panel.setAttribute("role", "dialog");
+    const cfg = config;
     const data = panelData();
-    await panel.setInnerHTML(U.panelMarkup(data, config, nowHour()));
+    if (!data || !cfg) return;
+    await panel.setInnerHTML(U.panelMarkup(data, cfg, nowHour()));
+    if (stale()) return;
     /* 元素一进 DOM 就登记，不再等后面统一赋值：中途被打断（destroyed / 重挂）时
        只有 unmount() 找得到它；否则遮罩会永久盖在公告页上（z-index 9400），整页点不动。 */
     await root.appendChild(mask);
     maskEl = mask;
-    if (destroyed || !annoRef) return;
+    if (stale()) {
+      try { await mask.remove(); } catch (e: unknown) { /* ignore */ }
+      maskEl = null;
+      return;
+    }
     await root.appendChild(panel);
     panelEl = panel;
-    if (destroyed || !annoRef) return;
+    if (stale()) {
+      try { await panel.remove(); } catch (e: unknown) { /* ignore */ }
+      try { await mask.remove(); } catch (e: unknown) { /* ignore */ }
+      panelEl = null; maskEl = null;
+      return;
+    }
     panelOpen = true;
     panelGuardUntil = Date.now() + 500;
     await bindPanel();
     unbindMask = await mask.addEventListener("click", function () { void closePanel(); });
     autoCloseStart(AUTO_CLOSE_MS);
     safeLog("info", "面板已打开（85vw×85vh，CSS 控制尺寸） 自动关闭=10分钟");
-  } catch (e: any) {
-    safeLog("warn", "打开面板失败：" + String(e && e.message));
+  } catch (e: unknown) {
+    safeLog("warn", "打开面板失败：" + errText(e));
     await closePanel();
   } finally {
     openingPanel = false;
@@ -557,16 +671,18 @@ async function openPanel() {
 }
 
 async function closePanel() {
+  closingPanel = true;
   autoCloseStop();
   autoCloseLeft = 0;
   const offs = unbindPanel.slice();
-  for (const off of offs) { try { await off(); } catch (e: any) { /* ignore */ } }
+  for (const off of offs) { try { await off(); } catch (e: unknown) { /* ignore */ } }
   unbindPanel = [];
-  if (unbindMask) { try { await unbindMask(); } catch (e: any) { /* ignore */ } unbindMask = null; }
+  if (unbindMask) { try { await unbindMask(); } catch (e: unknown) { /* ignore */ } unbindMask = null; }
   await closeInfo();
-  if (panelEl) { try { await panelEl.remove(); } catch (e: any) { /* ignore */ } }
-  if (maskEl) { try { await maskEl.remove(); } catch (e: any) { /* ignore */ } }
+  if (panelEl) { try { await panelEl.remove(); } catch (e: unknown) { /* ignore */ } }
+  if (maskEl) { try { await maskEl.remove(); } catch (e: unknown) { /* ignore */ } }
   panelEl = null; maskEl = null; panelOpen = false;
+  closingPanel = false;
 }
 
 /* openInfo 的重入守卫：与 openPanel 的 openingPanel 同款。
@@ -576,60 +692,76 @@ async function closePanel() {
 let openingInfo = false;
 
 async function openInfo() {
-  if (!annoRef || infoOpen || openingInfo) return;
+  if (destroyed || !annoRef || infoOpen || openingInfo) return;
   openingInfo = true;
+  const token = mountToken;
+  const stale = function () { return destroyed || token !== mountToken || !annoRef; };
   const dom = annoRef.mainwindow.webview.dom;
   try {
     const root = await dom.getRoot();
+    if (stale()) return;
     const el = await dom.createElement("div");
     await el.setAttribute("id", "cr-info");
     await el.setAttribute("data-anno-plugin", PLUGIN_ID);
-    await el.setInnerHTML(U.infoMarkup(panelData()));
+    await el.setInnerHTML(U.infoMarkup(panelData() || undefined));
+    if (stale()) return;
     await root.appendChild(el);
     infoEl = el;   /* 先登记再判存活，理由同 openPanel()：被打断时 unmount() 才能删掉 */
-    if (destroyed || !annoRef) return;
+    if (stale()) {
+      try { await el.remove(); } catch (e: unknown) { /* ignore */ }
+      infoEl = null;
+      return;
+    }
     infoOpen = true;
     /* 看说明时先暂停自动关闭，免得看到一半面板自己没了 */
     autoCloseStop();
     const x = await dom.querySelector("#cr-info-x");
+    if (stale()) return;
     if (x) {
       try {
         unbindInfo = await x.addEventListener("click", function () { void closeInfo(); });
-      } catch (e: any) {
+        if (stale()) { try { await unbindInfo(); } catch (e: unknown) { /* ignore */ } unbindInfo = null; return; }
+      } catch (e: unknown) {
         /* 撞满 64 条上限时 ✕ 会点不动，必须留痕 */
-        safeLog("warn", "绑定 #cr-info-x 失败：" + String(e && e.message));
+        safeLog("warn", "绑定 #cr-info-x 失败：" + errText(e));
       }
     }
-  } catch (e: any) { safeLog("warn", "打开数据说明失败：" + String(e && e.message)); }
+  } catch (e: unknown) { safeLog("warn", "打开数据说明失败：" + errText(e)); }
   finally { openingInfo = false; }
 }
 
 async function closeInfo() {
   /* 先退订，再删元素：否则每开一次数据说明就多一条 DOM 订阅，64 条上限后 ✕ 会失效 */
-  if (unbindInfo) { try { await unbindInfo(); } catch (e: any) { /* ignore */ } unbindInfo = null; }
-  if (infoEl) { try { await infoEl.remove(); } catch (e: any) { /* ignore */ } }
+  if (unbindInfo) { try { await unbindInfo(); } catch (e: unknown) { /* ignore */ } unbindInfo = null; }
+  if (infoEl) { try { await infoEl.remove(); } catch (e: unknown) { /* ignore */ } }
   infoEl = null; infoOpen = false;
   /* 看数据说明时暂停自动关闭，关掉后接着倒计时 */
-  if (panelOpen && autoCloseLeft > 500) autoCloseStart(autoCloseLeft);
+  /* 正常关面板时 closePanel 也会调用本函数，不能在此时把倒计时重新启动 */
+  if (!closingPanel && panelOpen && autoCloseLeft > 500) autoCloseStart(autoCloseLeft);
 }
 
 /* ------------------------------------------------------------------ 生命周期清理 */
-/** COMPAT-001：把「退订 + 停表 + 关面板 + 卸元素」抽成一处，
+/** 把「退订 + 停表 + 关面板 + 卸元素」抽成一处，
     destroy() 与「重复 initialize」共用，避免宿主重载时监听器/定时器叠加。 */
 async function teardownHost() {
   stopPolling();
   autoCloseStop();
-  for (const off of offHostEvents) { try { off(); } catch (e: any) { /* ignore */ } }
+  lifecycleId++;
+  refreshPromise = null;
+  alarmSeq++;
+  alarmInflight = null;
+  for (const off of offHostEvents) { try { off(); } catch (e: unknown) { /* ignore */ } }
   offHostEvents = [];
-  try { await closePanel(); } catch (e: any) { /* ignore */ }
-  try { await unmount(); } catch (e: any) { /* ignore */ }
+  try { await closePanel(); } catch (e: unknown) { /* ignore */ }
+  try { await unmount(); } catch (e: unknown) { /* ignore */ }
 }
 
 /* ------------------------------------------------------------------ 定时 */
 function startPolling() {
   stopPolling();
+  if (!config) return;
   const ms = Math.max(1, config.refresh_minutes || 30) * 60000;
-  /* FUNC-002：原来只刷降水，预警最长要等 alarm-cache 3 小时才更新，台风预警会落后半天。
+  /* 原来只刷降水，预警最长要等 alarm-cache 3 小时才更新，台风预警会落后半天。
      现在跟着同一次轮询一起刷；refreshAlarm 内部自带 20 分钟去重，不会加倍请求。 */
   pollTimer = setInterval(function () {
     if (destroyed) return;
@@ -645,18 +777,26 @@ function stopPolling() {
 const plugin = {
   id: "class-rain",
   name: "班级降水预报",
-  version: "2.2.0",
+  version: "2.3.0",
 
-  async initialize(anno: any) {
-    /* COMPAT-001：同一进程内被重复 initialize（宿主重载插件）时，
+  async initialize(anno: AnnoAPI) {
+    /* 同一进程内被重复 initialize（宿主重载插件）时，
        先把上一轮订阅/定时器/元素清干净，否则监听器会一路叠加。 */
-    if (annoRef) { try { await teardownHost(); } catch (e: any) { /* ignore */ } }
+    if (annoRef) { try { await teardownHost(); } catch (e: unknown) { /* ignore */ } }
+    const myLife = ++lifecycleId;
     annoRef = anno;
     destroyed = false;
     A.setLogger(anno.logger);   /* SDK 日志：lib 层失败点经 anno.logger 写 app.log */
     /* 持久化只走 SDK 的 anno.storage（插件不碰文件）；读回上次快照给冷启动兜底 */
     N.setStore(anno.storage || null, function (msg: string) { safeLog("warn", msg); });
-    try { await N.hydrateCache(); } catch (e: any) { safeLog("warn", "读回快照异常：" + String(e && e.message)); }
+    /* 重新 initialize 时把上一轮残留状态清掉，旧请求的返回不会混进新生命周期 */
+    N.clearCache();
+    days = null; banner = null; fetchedAt = ""; source = ""; model = ""; sourceUrl = ""; lastError = "";
+    dataKind = "none"; cacheAgeH = null; viewDay = 0;
+    alarm = []; alarmAt = 0; alarmNote = "";
+    health = { label: "正在取数…", short: "失败", color: "#7c8fa3", tone: "warn" };
+    try { await N.hydrateCache(); } catch (e: unknown) { safeLog("warn", "读回快照异常：" + errText(e)); }
+    if (destroyed || myLife !== lifecycleId) return;
     config = loadConfig();
     safeLog("warn", "插件身份：id=" + plugin.id + " name=" + plugin.name + " version=" + plugin.version);
     safeLog("info", "初始化：模式=" + config.forecast_mode + " 阈值=" + config.watch_threshold + "/" + config.alert_threshold);
@@ -666,20 +806,21 @@ const plugin = {
       try {
         days = C.buildDays(cache.raw, config);
         fetchedAt = cache.fetched_at || "";
-        source = "缓存（" + (cache.source || "未知通路") + "）";   /* FUNC-006：与 refresh() 保持一致 */
+        source = "缓存（" + (cache.source || "未知通路") + "）";   /* 与 refresh() 保持一致 */
         const cm0 = N.cacheMeta(cache);
         model = cm0.model; sourceUrl = cm0.url;
         cacheAgeH = N.cacheAgeHours(cache);
-        dataKind = N.isStale(cache) ? "stale" : "cache";   /* DATA-002 */
+        dataKind = N.isStale(cache, config.staleHours) ? "stale" : "cache";   /* 旧缓存要标明过期状态 */
         health = healthOf();
         recompute();
-      } catch (e: any) { safeLog("warn", "缓存解析失败：" + String(e && e.message)); }
+      } catch (e: unknown) { safeLog("warn", "缓存解析失败：" + errText(e)); }
     }
 
-    try { await mount(); } catch (e: any) { safeLog("warn", "首次挂载失败：" + String(e && e.message)); }
+    try { await mount(); } catch (e: unknown) { safeLog("warn", "首次挂载失败：" + errText(e)); }
+    if (destroyed || myLife !== lifecycleId) return;
 
     const ac = A.loadCache(config.alarm_cache_minutes);
-    if (ac) alarm = ac;
+    if (ac) { alarm = ac; alarmAt = A.cacheTime(); }
     void refresh();
     void refreshAlarm(false);
 
@@ -696,10 +837,10 @@ const plugin = {
            每次刷新泄漏 1~3 条订阅（上限 64，约 61 次触限后按钮失效）。
            unmount() 不碰自动关闭定时器，所以这里单独停一次。 */
         autoCloseStop();
-        void unmount().catch(function (e) { safeLog("warn", "刷新后清理失败：" + String(e && e.message)); })
+        void unmount().catch(function (e) { safeLog("warn", "刷新后清理失败：" + errText(e)); })
           .then(function () { return mount().catch(function () {}); });
       }));
-    } catch (e: any) { safeLog("warn", "事件订阅失败：" + String(e && e.message)); }
+    } catch (e: unknown) { safeLog("warn", "事件订阅失败：" + errText(e)); }
 
     startPolling();
     safeLog("info", "初始化完成");
@@ -714,5 +855,6 @@ const plugin = {
 };
 
 /* 给自检用的内部出口（宿主只认 default） */
-export const __internals = { loadConfig, DEFAULTS: CFG.DEFAULTS, MODE_THRESHOLDS: CFG.MODE_THRESHOLDS };
+export const __internals = { loadConfig, DEFAULTS: CFG.DEFAULTS, MODE_THRESHOLDS: CFG.MODE_THRESHOLDS,
+  openPanel, openInfo, mount, unmount, paintBar, refresh, buildPanelData };
 export default plugin;

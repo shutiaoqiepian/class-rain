@@ -1,5 +1,6 @@
 "use strict";
 import type { Slot, Segment, Day, Banner, BannerNoData, NextAlert, RawForecast, PluginConfig } from "./types";
+import { DEFAULTS } from "./config";
 /**
  * core.ts —— 降水分析内核
  *
@@ -30,9 +31,9 @@ const DRIZZLE_CODES = [51, 53, 55, 56, 57];
 
 const NMC_MISSING = 9999;
 
-const DEFAULT_SCHOOL_HOURS = [[7.167, 11.917], [14.5, 17.833], [19, 22]];
+const DEFAULT_SCHOOL_HOURS: [number, number][] = DEFAULTS.school_hours;
 
-const WMO = {
+const WMO: Record<number, string> = {
   0: "晴", 1: "大致晴", 2: "局部多云", 3: "阴",
   45: "雾", 48: "冻雾",
   51: "零星小雨", 53: "毛毛雨", 55: "密毛毛雨",
@@ -65,7 +66,7 @@ function asNum(v: unknown): number | null {
 }
 
 /** 接口数值合法性：非数字 / 9999 哨兵 / NaN / 超出区间 → null */
-function num(v: unknown, lo: number, hi: number): number {
+function num(v: unknown, lo: number, hi: number): number | null {
   let x;
   if (typeof v === "number") x = v;
   else if (typeof v === "string" && v.trim() !== "") x = Number(v);
@@ -127,7 +128,8 @@ function convIndex(cape: number | null, rh: number | null): number {
 /** 逐小时对流等级 0~3 */
 function convLevel(code: number | null, cape: number | null, prcp: number | null, rh: number | null): number {
   const c = asNum(code);
-  const mmh = asNum(prcp) === null ? 0.0 : asNum(prcp);
+  const mmhRaw = asNum(prcp);
+  const mmh = mmhRaw === null ? 0.0 : mmhRaw;
   const raining = mmh >= MM_RAIN || (c !== null && c >= 51);
   if (!raining) return 0;
   if (c !== null && c >= 96) return 3;
@@ -175,7 +177,9 @@ function burstCore(items: Slot[]): [number, number, number] | null {
 /** 这一小时算不算「会在外面飘几滴」的毛毛雨 */
 function isDrizzle(s: Slot | null): boolean {
   if (!s) return false;
-  if ((s.prob || 0) <= 0) return false;
+  /* 概率缺失(null)时不能当 0 直接否掉：天气码或雨量单独也能认出毛毛雨 */
+  const prob = typeof s.prob === "number" ? s.prob : null;
+  if (prob !== null && prob <= 0) return false;
   const code = s.code;
   if (code !== null && code !== undefined &&
       code >= DRIZZLE_CODES[0] && code <= DRIZZLE_CODES[DRIZZLE_CODES.length - 1]) return true;
@@ -183,8 +187,7 @@ function isDrizzle(s: Slot | null): boolean {
   return mm >= MM_TRACE && mm < MM_RAIN && (s.rh || 0) >= 85;
 }
 
-/** 概率与雨量口径统一 */
-function reconcileProb(prob: number, prcp: number, code: number | null, cape: number | null, rh: number | null): number {
+function reconcileProb(prob: number | null, prcp: number | null, code: number | null, cape: number | null, rh: number | null): number | null {
   if (prob === null || prob === undefined) return null;
   const p = Number(prob);
   const mm = (typeof prcp === "number" && isFinite(prcp)) ? prcp : 0.0;
@@ -228,10 +231,9 @@ function mmPhrase(mm: number): string {
   return "雨量 " + fmtMm(mm) + "（" + rateLevel(mm) + "）";
 }
 
-/* level 是 rateLevel/totalLevel 产出的**中文分级名**（「小雨」「中雨」…），不是数值。
-   2026-12-13 修正：原标注写成 number，与实现和 types.ts 的 CoreApi 都不一致。 */
+/* level 是 rateLevel/totalLevel 产出的**中文分级名**（「小雨」「中雨」…），不是数值。 */
 function levelFeel(level: string): string {
-  const feels = {
+  const feels: Record<string, string> = {
     "毛毛雨": "零星小雨（地皮刚湿）",
     "小雨": "小雨（淋一会儿衣服会湿）",
     "中雨": "中雨（需要伞）",
@@ -271,7 +273,7 @@ function rainSizePhrase(seg: Segment): string {
   const rate = seg.max_rate || 0;
   const total = seg.total || 0;
   if (total < MM_TRACE || rate < 0.1) return "大概飘点小雨";
-  const map = {
+  const map: Record<string, string> = {
     "无明显降水": "大概飘点小雨",
     "毛毛雨": "大概有零星小雨",
     "小雨": "大概有小雨",
@@ -306,14 +308,14 @@ function probColor(p: number): string {
 }
 
 function wetSpan(items: Slot[]): [number, number, number] | null {
-  const wet = [];
+  const wet: [number, number][] = [];
   for (const it of items) {
     const mm = it.prcp || 0;
     if (mm >= MM_TRACE) wet.push([Math.trunc(it.hour), mm]);
   }
   if (!wet.length) return null;
-  const blocks = [];
-  let cur = [];
+  const blocks: [number, number][][] = [];
+  let cur: [number, number][] = [];
   for (const [h, mm] of wet) {
     if (cur.length && h !== cur[cur.length - 1][0] + 1) { blocks.push(cur); cur = []; }
     cur.push([h, mm]);
@@ -358,7 +360,8 @@ function axisLabel(v: number): string {
 function makeSegment(items: Slot[], alertThreshold: number, schoolHours: number[][], thunderCape: number, shortHeavyMmh: number): Segment {
   const probs = items.map(i => i.prob || 0);
   const prcps = items.map(i => i.prcp || 0);
-  const allCodes = items.filter(i => i.code !== null && i.code !== undefined).map(i => i.code);
+  const allCodes: number[] = [];
+  for (const it of items) if (it.code !== null && it.code !== undefined) allCodes.push(it.code);
   const rainCodes = allCodes.filter(c => c >= 51);
   const descCode = (function () {
     if (rainCodes.length) return mostCommon(rainCodes);
@@ -367,7 +370,8 @@ function makeSegment(items: Slot[], alertThreshold: number, schoolHours: number[
   })();
   const peak = Math.max.apply(null, probs);
   const mx = Math.max.apply(null, prcps);
-  const capes = items.filter(i => i.cape !== null && i.cape !== undefined).map(i => i.cape);
+  const capes: number[] = [];
+  for (const it of items) if (it.cape !== null && it.cape !== undefined) capes.push(it.cape);
   const thunder = allCodes.some(c => c >= 95) ||
     (capes.length > 0 && Math.max.apply(null, capes) >= thunderCape && peak >= 50);
 
@@ -438,10 +442,10 @@ function buildSegments(slots: (Slot | null)[], cfg: PluginConfig): Segment[] {
   const thunderCape = Math.trunc(cfg.thunder_cape || 800);
   const shortHeavy = Number(cfg.short_heavy_mmh || SHORT_HEAVY_MMH);
 
-  const rainy = s => (s.prob || 0) >= watch || (s.prcp || 0) >= MM_RAIN;
+  const rainy = (s: Slot): boolean => (s.prob || 0) >= watch || (s.prcp || 0) >= MM_RAIN;
 
-  const segs = [];
-  let cur = [];
+  const segs: Segment[] = [];
+  let cur: Slot[] = [];
   for (const s of slots) {
     if (s !== null && s !== undefined && rainy(s)) cur.push(s);
     else {
@@ -458,7 +462,7 @@ function buildSegments(slots: (Slot | null)[], cfg: PluginConfig): Segment[] {
   return segs;
 }
 
-module.exports = {
+export = {
   MM_TRACE, MM_RAIN, PROB_CAP_DRY, PROB_CAP_TRACE, PROB_CAP_TRACE_CONV,
   SHORT_HEAVY_MMH, SHORT_HEAVY_EXTREME_MMH, CONV_WORD, DRIZZLE_CODES,
   DEFAULT_SCHOOL_HOURS, WMO,
@@ -468,6 +472,8 @@ module.exports = {
   reconcileProb, fmtMm, totalText, mmPhrase, levelFeel, wmoText, segTimeText, segSpanText,
   rainSizePhrase, rainColor, rainTone, probColor, wetSpan, segFocus, chartAxisMax, axisLabel,
   makeSegment, buildSegments, mostCommon,
+  buildDays, bannerNoData, nextAlert, restMaxProb, schoolHoursOf,
+  bjNow, bjHour, bjDateKey, parseLocalHour,
 };
 
 /* ------------------------------------------------------------------ 时间 */
@@ -490,20 +496,21 @@ function addDaysKey(key: string, n: number): string {
     String(dt.getUTCMonth() + 1).padStart(2, "0") + "-" +
     String(dt.getUTCDate()).padStart(2, "0");
 }
-/** "2026-12-03T17:00" → { key:"2026-12-03", hour:17 } */
+/** "2026-12-03T17:00" → { key:"2026-12-03", hour:17 }；只接受 00–23 时、00 分 */
 function parseLocalHour(s: unknown): { key: string; hour: number } | null {
-  if (typeof s !== "string" || s.length < 13) return null;
-  const key = s.slice(0, 10);
-  const hh = Number(s.slice(11, 13));
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !isFinite(hh)) return null;
-  return { key: key, hour: hh };
+  if (typeof s !== "string") return null;
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):00(?::00)?$/.exec(s);
+  if (!m) return null;
+  const hh = Number(m[2]);
+  if (hh < 0 || hh > 23) return null;
+  return { key: m[1], hour: hh };
 }
 
 /** 从 config 解析在校时段，格式异常一律回退默认 */
-function schoolHoursOf(cfg: PluginConfig): number[][] {
+function schoolHoursOf(cfg: PluginConfig): [number, number][] {
   const v = cfg && cfg.school_hours;
   if (!Array.isArray(v) || !v.length) return DEFAULT_SCHOOL_HOURS;
-  const out = [];
+  const out: [number, number][] = [];
   for (const p of v) {
     if (!Array.isArray(p) || p.length < 2) continue;
     const a = Number(p[0]), b = Number(p[1]);
@@ -520,7 +527,7 @@ function schoolHoursOf(cfg: PluginConfig): number[][] {
 function buildDays(raw: RawForecast, cfg: PluginConfig, nowHour?: number): Day[] {
   const h = (raw && raw.hourly) || {};
   const times = h.time || [];
-  const cols = {
+  const cols: Record<string, unknown[]> = {
     precipitation_probability: h.precipitation_probability || [],
     precipitation: h.precipitation || [],
     weather_code: h.weather_code || [],
@@ -530,14 +537,14 @@ function buildDays(raw: RawForecast, cfg: PluginConfig, nowHour?: number): Day[]
     wind_speed_10m: h.wind_speed_10m || [],
     cape: h.cape || [],
   };
-  const at = (name, i) => {
+  const at = (name: string, i: number) => {
     const a = cols[name];
     return (i < a.length) ? asNum(a[i]) : null;
   };
 
-  const daily = (raw && raw.daily) || {};
+  const daily: Record<string, unknown[]> = (raw && raw.daily) || {};
   const dtimes = daily.time || [];
-  const dat = (name, idx) => {
+  const dat = (name: string, idx: number) => {
     const a = daily[name] || [];
     if (!(idx >= 0 && idx < a.length)) return null;
     const v = asNum(a[idx]);
@@ -556,7 +563,7 @@ function buildDays(raw: RawForecast, cfg: PluginConfig, nowHour?: number): Day[]
       if (!ph || ph.key !== key) continue;
       const pRaw = num(at("precipitation_probability", i), 0, 100);
       const mm = num(at("precipitation", i), 0, 300);
-      const code = at("weather_code", i);
+      const code = num(at("weather_code", i), 0, 99);
       const cp = num(at("cape", i), 0, 6000);
       const rh = num(at("relative_humidity_2m", i), 0, 100);
       const tC = tempC(at("temperature_2m", i));
@@ -582,10 +589,13 @@ function buildDays(raw: RawForecast, cfg: PluginConfig, nowHour?: number): Day[]
 
     const present = slots.filter(s => s !== null);
     const di = dtimes.indexOf(key);
+    /* 有效数据 = 至少有一个「雨量或概率」观测；只有时间行不算。缺测(null) 不能当 0。 */
+    const validHours = present.filter(s => s.prob_raw !== null || s.prcp !== null).length;
     let hourlyTotal = 0;
-    for (const s of present) hourlyTotal += (s.prcp || 0);
+    for (const s of present) if (s.prcp !== null) hourlyTotal += s.prcp;
     hourlyTotal = round1(hourlyTotal);
-    const hourlyPeak = present.length ? Math.max.apply(null, present.map(s => s.prob || 0)) : 0;
+    let hourlyPeak = 0;
+    for (const s of present) if (s.prob !== null && s.prob > hourlyPeak) hourlyPeak = s.prob;
     const tem = present.filter(s => s.temp !== null).map(s => s.temp);
     const fe = present.filter(s => s.feels !== null).map(s => s.feels);
 
@@ -608,7 +618,8 @@ function buildDays(raw: RawForecast, cfg: PluginConfig, nowHour?: number): Day[]
       label: k === 0 ? "今日" : "次日",
       slots: slots,
       segments: segs,
-      valid: present.length > 0,
+      valid: validHours > 0,
+      valid_hours: validHours,
       drizzle: {
         hours: driz.map(s => s.hour),
         count: driz.length,
@@ -620,15 +631,15 @@ function buildDays(raw: RawForecast, cfg: PluginConfig, nowHour?: number): Day[]
       tmax: dTmax !== null ? dTmax : (tem.length ? Math.max.apply(null, tem) : null),
       tmin: dTmin !== null ? dTmin : (tem.length ? Math.min.apply(null, tem) : null),
       feels_max: fe.length ? Math.max.apply(null, fe) : null,
-      sunrise: (di >= 0 && (daily.sunrise || []).length > di) ? daily.sunrise[di] : null,
-      sunset: (di >= 0 && (daily.sunset || []).length > di) ? daily.sunset[di] : null,
+      sunrise: (di >= 0 && (daily.sunrise || []).length > di && typeof daily.sunrise[di] === "string") ? String(daily.sunrise[di]) : null,
+      sunset: (di >= 0 && (daily.sunset || []).length > di && typeof daily.sunset[di] === "string") ? String(daily.sunset[di]) : null,
     });
   }
   return days;
 }
 
 /** 两天都没有有效小时 → 返回「没数据」横幅；否则 null */
-function bannerNoData(days: Day[], fetchedAt?: string): BannerNoData | null {
+function bannerNoData(days: Day[] | null, fetchedAt?: string): BannerNoData | null {
   if (!days || !days.length) return null;
   if (days.some(d => d.valid)) return null;
   const sub = "上次成功数据：" + (fetchedAt || "未知时间") + "。请检查网络连接，稍后自动重试";
@@ -657,7 +668,7 @@ function nextAlert(days: Day[], nowHour: number, alertThreshold: number): NextAl
 }
 
 /** 今天「还没过完的小时」里的最高下雨概率 */
-function restMaxProb(day: Day, nowHour: number): number {
+function restMaxProb(day: Day, nowHour: number): number | null {
   if (!day || !day.valid) return null;
   const ps = [];
   const h0 = Math.floor(nowHour);
@@ -667,13 +678,3 @@ function restMaxProb(day: Day, nowHour: number): number {
   }
   return ps.length ? Math.max.apply(null, ps) : null;
 }
-
-module.exports.buildDays = buildDays;
-module.exports.bannerNoData = bannerNoData;
-module.exports.nextAlert = nextAlert;
-module.exports.restMaxProb = restMaxProb;
-module.exports.schoolHoursOf = schoolHoursOf;
-module.exports.bjNow = bjNow;
-module.exports.bjHour = bjHour;
-module.exports.bjDateKey = bjDateKey;
-module.exports.parseLocalHour = parseLocalHour;

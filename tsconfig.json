@@ -2,8 +2,12 @@
   "compilerOptions": {
     "target": "ES2020",
     "module": "commonjs",
+    "strict": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
+    "types": [],
+    "noEmitOnError": true,
+    "rootDir": ".",
     "outDir": "dist"
   },
   "include": ["main.ts", "lib/*.ts"]

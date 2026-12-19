@@ -4,8 +4,6 @@
   "longitude": 110.3711,
   "timezone": "Asia/Shanghai",
   "forecast_mode": "conservative",
-  "watch_threshold": 40,
-  "alert_threshold": 70,
   "thunder_cape": 800,
   "short_heavy_mmh": 20,
   "school_hours": [

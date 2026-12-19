@@ -1,6 +1,22 @@
 # class-rain 交付包清单
 
-版本：2.2.0（2026-12-13，第五轮整改后重新编译）
+版本：2.3.0（2026-12-19，严格静态审查整改完成；上一版 2.2.0 见 `CHANGELOG.md`）
+
+> 2026-12-19 起：源码树不再跟踪 `main.js` / `lib/*.js`（`tsc` 产物），构建只写 `dist/`；
+> 装机用 `bash tools/pack.sh` 生成 `dist-pack/`。当前文件 md5 见本文件末尾
+> （由 `node tools/update-manifest-md5.js` 生成，`--check` 校验）。
+
+## 2026-12-19 · 2.3.0 严格静态审查整改
+
+- **构建**：独立编译单元；`tools/build.sh`（校验 tsc 5.9.3）→ `dist/`；`tools/pack.sh` → `dist-pack/`；
+  `main.js` / `lib/*.js` 移出 Git 索引并入 `.gitignore`。
+- **类型**：`strict` 107 → 0，`any` 73 → 0；删除 `lib/globals.d.ts`；`lib/anno-sdk.d.ts` 为最小 SDK 类型子集。
+- **功能与稳健性**：L-1 家族、L-2 ~ L-6、L-7 ~ L-10、L-14 ~ L-18、L-20、CQ-1 / CQ-2 / CQ-5 已修；
+  阈值由 `forecast_mode` 唯一决定，`staleHours` 接入，请求预算修正。
+- **测试**：`selfcheck.js` 84 项（离线样例，不读 home 缓存）、`selfcheck-regressions.js` 21 项（行为 fixture）、
+  `review-tests.js` 30 项、`lifecycle-tests.js` 4 项；`verify_bundle.sh` → `VERIFY OK`。
+- **未验证**：真机验证、宿主完整构建、无头浏览器的排版审计、联网真实响应、与 `rain_forecast.py` 对拍
+  （详见 `docs/06` 2026-12-19 节）。
 
 ## 2026-12-13 · 第五轮补记（模板字符串收尾）
 
@@ -92,45 +108,48 @@
 - 数据说明刷新频率文案；刷新去重；空预警不覆盖旧预警；panelScale 死代码清理
 - 版本身份日志改 warn；两模型融合（ECMWF IFS + NOAA GFS）
 
-md5（2026-12-13 第五轮补记后重新编译；MANIFEST.md 自身与 docs/ 不列；本机为 Windows，换行以 CRLF 落盘）：
+## 文件指纹（由 `node tools/update-manifest-md5.js` 生成；`--check` 校验）
 
+<!-- MD5:BEGIN -->
 ```
-# 入口与配置
-0456681655d103b4b133a67eb7404395  main.ts
-b549a826fe7657106498589110814149  main.js
-3745ce6b32234e67fc1dc78c12426110  tsconfig.json
-f9b8438f1c3b2e229b77dc9e7ca239e1  plugin.config.json
-
-# 源码（改这里）
-f1fcd8e94b53c4cc0a462ad943b611fa  lib/alarm.ts
-f45cf98c1f93501a70915e56ca8b14a0  lib/config.ts
-7b17e805e3d5e9586ea0f1540f562eb4  lib/core.ts
-7ac875c77f70886513f06356045cd6db  lib/globals.d.ts
-d1ef4430da5cf64a42d06bc1e5db3946  lib/net.ts
-43f04f2c77ed731a4eb550980d263bfe  lib/svgs.ts
-c37b9b820cdf172814c07df8dad6a2d6  lib/types.ts
-d177ae5f141d629a1774c298a87b3ce9  lib/ui.ts
-d2a04846436f5289e5a9689512fd94ad  lib/wording.ts
-
-# 编译产物（运行时加载这份；不要直接改）
-cb8ef3aad134af9988cd728c5e8f3179  lib/alarm.js
-89a55ff28fb0967fc5165a96274094dc  lib/config.js
-af2fb8b6fb953c4a53b2b9e98b8ddb5f  lib/core.js
-4330b2dd5fcd3f89b7c30060950f93af  lib/net.js
-9bf56e4bac8b2ecf373ffdb01e09d0ab  lib/svgs.js
-8963201168a2449f79025884824955f2  lib/types.js
-7c17a2707b530409318a6a5b871f1394  lib/ui.js
-7325c28b13ffb9d78f9b833949ffe82e  lib/wording.js
-
-# 自检
-d9d0809dc21ea589f9bc9a1807ffc3a2  selfcheck.js
-2fa9350a9174a5ec3c2676a939674059  tools/selfcheck-regressions.js
-0d14a993e70c1acfc89240947d11d2f7  tools/verify_bundle.sh
+33520d5a0bc355abf76041d564391437  main.ts
+63e7ce91f000cad64a141f598726980e  tsconfig.json
+618d520bfea33d8155ab240b1d20098a  plugin.config.json
+4e07a7da3f049fa06261143999cc65a9  selfcheck.js
+866aee49258376686c21d8046edb5bdc  lib/alarm.ts
+1203b1f776afb5d1a338e07db6a277e3  lib/anno-sdk.d.ts
+30c6386dbe0db8e0abd0c4465a462898  lib/config.ts
+e195a8f30610ea49f4d167170d56ef59  lib/core.ts
+9d8c4d95c5a2eff6153227d5e0b9012a  lib/net.ts
+166f10797eeac989231f0021e692dee1  lib/svgs.ts
+b5a009ee0dde7ed85377db25613ca809  lib/types.ts
+7da2c74f8096a313a484161f55134af7  lib/ui.ts
+1e798e6af9f5ba686d482a4e6b017e55  lib/utf8.ts
+96e51eb87dbe65b17d06f66d956a0a4f  lib/wording.ts
+e618e227ffe29e59b53e9557b2cec504  tools/audit-panel.js
+ab9f2e9a32526fac35cafcb204a6b843  tools/build.sh
+52e0fbc457fc81e64e239343d30e0b10  tools/lifecycle-tests.js
+b6f3a01686bf7925d6d6e317eda12bfd  tools/pack.sh
+089c74016bf982164b5f8a91e71faf43  tools/preview-panel.js
+b47cb8768dfda62be006106046f51ba7  tools/review-tests.js
+acd333bd1e8d4239fd3260996c5e260b  tools/selfcheck-regressions.js
+b15ec8c1887d8cc94a1e990fa4f8ebd8  tools/update-manifest-md5.js
+78ce57660dca275fbe8624d52b52f891  tools/verify_bundle.sh
+ce45066e36bfeed94e2adb9111b998d6  dist/main.js
+80c91c675f9deefb18aa23f0e6b28960  dist/lib/alarm.js
+872ccfc99bfb251f7a5c9c8391d8e0a2  dist/lib/config.js
+1866b906b8b57d419091dbc22c488d72  dist/lib/core.js
+780417a5b59aee52e5cd1bc3bab8f235  dist/lib/net.js
+9bf56e4bac8b2ecf373ffdb01e09d0ab  dist/lib/svgs.js
+8963201168a2449f79025884824955f2  dist/lib/types.js
+3a4c9eb59fc4e2ce03339e60022a061d  dist/lib/ui.js
+5d32627b6bf6b3b4f2989d0483c038b7  dist/lib/utf8.js
+f3b3647be79dc10ca93ae6bd44d6bab6  dist/lib/wording.js
+739628b3908697ecaf17acd83e8b7163  dist/plugin.config.json
 ```
-
-> 编译（套件内自带 tsc；换机器用 `TSC_BIN` / `ANNO_DEVKIT` 覆盖 `verify_bundle.sh` 里的默认路径）：
-> `node "$K/tools/typescript/bin/tsc" -p tsconfig.json && cp dist/main.js . && cp dist/lib/*.js lib/`
-> —— **退出码必须是 0**。
+<!-- MD5:END -->
+> 编译（2026-12-18 起）：`bash tools/build.sh`（唯一入口，tsc 必须是 5.9.3）→ `dist/`；
+> 装机用 `bash tools/pack.sh` → `dist-pack/`。**退出码必须是 0**。
 >
 > 部署目录必须含 `plugin.config.json`（`lib/config.js` 会 `require("../plugin.config.json")`）。
 >

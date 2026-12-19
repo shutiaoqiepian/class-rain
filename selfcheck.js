@@ -11,15 +11,19 @@
  * 退出码 0 = 全过，1 = 有失败。
  */
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 
-const C = require("./lib/core.js");
-const W = require("./lib/wording.js");
-const N = require("./lib/net.js");
-const U = require("./lib/ui.js");
+const DIST = path.join(__dirname, "dist");
+if (!fs.existsSync(path.join(DIST, "lib", "core.js"))) {
+  console.error("找不到 dist/lib/core.js —— 先运行：bash tools/build.sh");
+  process.exit(1);
+}
+const C = require("./dist/lib/core.js");
+const W = require("./dist/lib/wording.js");
+const N = require("./dist/lib/net.js");
+const U = require("./dist/lib/ui.js");
 /* 配置的唯一生效来源是 lib/config.js（插件不读文件）；CFG 就是代码里的那份 */
-const CODED_CONFIG = require("./lib/config.js");
+const CODED_CONFIG = require("./dist/lib/config.js");
 const CFG = CODED_CONFIG.defaultConfig();
 CFG._school_hours = C.schoolHoursOf(CFG);
 let fails = 0, checks = 0;
@@ -113,7 +117,7 @@ const BUILTIN_SAMPLE = (function () {
 })();
 
 (async () => {
-  let raw = null, fetchedAt = "", source = "缓存", sampleOnly = false;
+  let raw = null, fetchedAt = "", source = "缓存";
 
   if (process.argv.includes("--live")) {
     console.log("[1] 联网取数…");
@@ -126,20 +130,10 @@ const BUILTIN_SAMPLE = (function () {
     if (cache) { raw = cache.raw; fetchedAt = cache.fetched_at; source = cache.source || "缓存"; }
   }
   if (!raw) {
-    const py = path.join(os.homedir(), ".class_rain_forecast_cache.json");
-    if (fs.existsSync(py)) {
-      const d = JSON.parse(fs.readFileSync(py, "utf8"));
-      raw = d.raw; fetchedAt = d.fetched_at; source = "主程序缓存";
-    }
-  }
-  if (!raw) {
-    /* MAINT-005（2026-12-06）：原来没数据就 exit(1)，自检因此依赖本机缓存/主程序缓存，
-       换台干净机器就跑不了。现在改成：没有任何数据源时，自动用一份内置的最小样例数据
-       把「算法 / 文案 / 界面标记 / 配置」四组断言跑完，只把「数据相关」那一项标为跳过。
-       这样任何机器都能跑，且不会把「没数据」伪装成「通过」。 */
-    console.log("提示：本机没有缓存，也没有主程序缓存，改用内置样例数据（数据相关断言将跳过）。");
+    /* 不再读 ~/.class_rain_forecast_cache.json（M-2：结果不能依赖开发机残留文件）。
+       没有任何数据源时用内置最小样例；它覆盖算法 / 文案 / 界面标记 / 配置四组断言。 */
+    console.log("提示：本机没有可用缓存，改用内置样例数据。");
     raw = BUILTIN_SAMPLE.raw; fetchedAt = BUILTIN_SAMPLE.fetched_at; source = "内置样例";
-    sampleOnly = true;
   }
   const aligned = alignDatesToToday(raw, fetchedAt);
   raw = aligned.raw; fetchedAt = aligned.fetchedAt;
@@ -158,11 +152,13 @@ const BUILTIN_SAMPLE = (function () {
   console.log("[3] 文案");
   const nowH = C.bjHour(raw);
   const banner = W.bannerTexts(days, CFG, nowH, 1200, fetchedAt, null);
+  const bannerToday = W.bannerTextsToday(days, CFG, nowH, 1200, fetchedAt, null);
   ok(!!banner.title && banner.title.length > 2, "横幅标题非空", banner.title);
   ok(!!banner.sub && banner.sub.length > 2, "横幅副标题非空");
   ok(/^#[0-9a-fA-F]{6}$/.test(banner.bg) && /^#[0-9a-fA-F]{6}$/.test(banner.accent), "横幅配色是合法色值");
-  const b1 = W.bannerTexts(days, CFG, nowH, 700, fetchedAt, null);
-  ok(b1.title === banner.title, "窄窗与宽窗标题一致（只精简副标题）");
+  ok(!!bannerToday.title && !!bannerToday.sub, "线上路径 bannerTextsToday 标题/副标非空");
+  const b1 = W.bannerTextsToday(days, CFG, nowH, 700, fetchedAt, null);
+  ok(b1.title === bannerToday.title, "窄窗与宽窗标题一致（只精简副标题）");
   for (const d of days) {
     const b = W.dayBrief(d, CFG, nowH);
     ok(!!b.head, d.label + " 简略大字非空", b.head);
@@ -171,16 +167,17 @@ const BUILTIN_SAMPLE = (function () {
   }
 
   console.log("[4] 界面标记");
-  const data = { banner, days, health: { label: "实时数据", color: "#117a52" }, alarm: null };
-  const barHtml = U.barMarkup(data);
+  const data = { banner: bannerToday, days, health: { label: "实时数据", short: "实时", color: "#117a52", tone: "ok" }, alarm: null };
+  const barHtml = U.barMarkup(data, nowH, CFG);
   ok(barHtml.includes("cr-ico") && barHtml.includes("cr-title") && barHtml.includes("cr-time"),
     "浮动按钮含图标 / 级别词 / 时段 三个节点");
   const panelHtml = U.panelMarkup(data, CFG, nowH);
   ok(panelHtml.includes("crp-banner"), "面板含横幅");
   ok((panelHtml.match(/crp-card/g) || []).length >= 1, "面板含当日完整卡");
   ok(panelHtml.includes("crp-strip"), "面板含另一日摘要条");
-  ok((panelHtml.match(/class="crp-col"/g) || []).length === 24, "主图 24 根柱",
-     String((panelHtml.match(/class="b"/g) || []).length));
+  const colCount = (panelHtml.match(/class="crp-col"/g) || []).length;
+  ok(colCount === 24 || (colCount === 0 && panelHtml.includes("crp-chart-empty")),
+    "主图：有数据 24 根柱，无数据时走空图", "柱数=" + colCount);
   ok(panelHtml.includes("crp-info"), "面板含数据说明按钮");
   ok(panelHtml.includes("非气象局官方预警"), "面板含非官方提示");
   const infoHtml = U.infoMarkup();
@@ -191,7 +188,7 @@ const BUILTIN_SAMPLE = (function () {
   ok(!/\son[a-z]+=/i.test(barHtml + panelHtml + infoHtml), "没有内联 onclick 等事件属性");
 
   console.log("[6] 气象预警");
-  const AL = require("./lib/alarm.js");
+  const AL = require("./dist/lib/alarm.js");
   const cfg2 = { alarm_city: "海口", alarm_province: "海南", alarm_district: "美兰" };
   const CASES = [
     ["海南省气象台", "大雾黄色预警信号", "我省高速公路G9811K118-K123路段能见度小于500米。", false],
@@ -247,7 +244,7 @@ const BUILTIN_SAMPLE = (function () {
      （插件不得自己读写文件）整体下线，这一组改为验证「合规」本身：
      改动若把 fs / dns / 子进程悄悄带回来，这里会立刻红。 */
   console.log("[8] 合规（数据访问 / 网络 / 无子进程）");
-  const libSrc = name => fs.readFileSync(path.join(__dirname, "lib", name), "utf8");
+  const libSrc = name => fs.readFileSync(path.join(DIST, "lib", name), "utf8");
   const netSrc = libSrc("net.js"), alarmSrc = libSrc("alarm.js");
   const allLibSrc = ["core.js", "wording.js", "net.js", "ui.js", "alarm.js"]
     .map(libSrc).join("\n");
@@ -261,9 +258,9 @@ const BUILTIN_SAMPLE = (function () {
      换成 `.ts` 源、换成 `node:` 前缀、写成动态 require 就全漏了。这里按**全包**扫一遍。
      扫描对象 = main.js + lib/*.js（真正的运行时），比扫 .ts 更严：
      编译产物才是宿主 require 进去的东西。 */
-  const RUNTIME_FILES = ["main.js"].concat(
-    fs.readdirSync(path.join(__dirname, "lib")).filter(f => f.endsWith(".js")).map(f => "lib/" + f));
-  const runtimeSrc = RUNTIME_FILES.map(f => fs.readFileSync(path.join(__dirname, f), "utf8")).join("\n");
+  const RUNTIME_FILES = [path.join(DIST, "main.js")].concat(
+    fs.readdirSync(path.join(DIST, "lib")).filter(f => f.endsWith(".js")).map(f => path.join(DIST, "lib", f)));
+  const runtimeSrc = RUNTIME_FILES.map(f => fs.readFileSync(f, "utf8")).join("\n");
 
   /* 禁用的 Node 内置模块。相对路径（./lib/xxx.js）与 JSON 配置模块导入是允许的，
      名单里的名字则一律不允许——包括 `node:fs` 这种带前缀的写法。 */
@@ -317,11 +314,15 @@ const BUILTIN_SAMPLE = (function () {
   ok(!!mc2 && N.cacheMeta(mc2).model === "ecmwf_ifs025", "读回的缓存里留证字段完整");
   ok(!allLibSrc.includes("公共DNS直连"), "取数只有 HTTPS 一条通路，没有绕过系统网络设置的直连");
   ok(!/require\(\s*["'](child_process|net|tls)["']\s*\)/.test(allLibSrc), "没有子进程 / 裸 socket / 自造 TLS");
-  /* 目标语言要求：lib/ 里每个模块都必须有 TypeScript 源，不能只留 JS */
+  /* B-1：源码目录 lib/ 不再放编译产物；dist/lib/*.js 必须都有同名 .ts 源 */
   const libDir = path.join(__dirname, "lib");
-  const jsOnly = fs.readdirSync(libDir).filter(f => f.endsWith(".js"))
-    .filter(f => !fs.existsSync(path.join(libDir, f.replace(/\.js$/, ".ts"))));
-  ok(jsOnly.length === 0, "lib/ 没有只写 JS 的模块（都有同名 .ts 源）", jsOnly.join(","));
+  const distLibDir = path.join(DIST, "lib");
+  const rootJs = fs.readdirSync(libDir).filter(f => f.endsWith(".js"));
+  const distJs = fs.readdirSync(distLibDir).filter(f => f.endsWith(".js"));
+  const noSource = distJs.filter(f => !fs.existsSync(path.join(libDir, f.replace(/\.js$/, ".ts"))));
+  ok(rootJs.length === 0 && noSource.length === 0,
+    "lib/ 只有 .ts 源，dist/lib 的 JS 都有同名 .ts 源",
+    "lib/ 里残留：" + rootJs.join(",") + "；无源：" + noSource.join(","));
 
   console.log("[9] 多模式融合（R5）");
   const mm = N.aggregateMultiModel({

@@ -7,8 +7,8 @@
 |---|---|
 | 仓库 | https://github.com/shutiaoqiepian/class-rain （PUBLIC，分支 `main`） |
 | **本次验收锁定提交** | 见下「取件前缀」——以那一行的 SHA 为准，不要用 `main` 头，内容会漂 |
-| 插件版本 | 2.2.0（`main.ts` 的 `version`） |
-| 门禁现状 | `tsc` 退出码 **0** · `selfcheck` **83 项** · 回归 **22 / 22** · 排版审计 **FAIL 0** · 算法对拍 **546 项 0 差异** |
+| 插件版本 | 2.3.0（`main.ts` 的 `version`，记录见 `CHANGELOG.md`） |
+| 门禁现状 | `build.sh` 退出码 **0** · `selfcheck` **84 项** · 回归 **21 / 21** · 专项 **30** · 生命周期 **4** · `VERIFY OK` |
 | 形态 | Electron 主进程 CommonJS 模块，零 npm 依赖，公告页只注入静态 HTML/CSS |
 
 取件前缀（把下面的相对路径接在它后面即得纯文本）：
@@ -55,8 +55,10 @@ https://github.com/shutiaoqiepian/class-rain/blob/HEAD/
 | `lib/net.ts` | 取数：只用 Node 内置 `https`，快照写 `anno.storage` |
 | `lib/alarm.ts` | 气象预警转述与筛选 |
 | `lib/config.ts` | `DEFAULTS` + `plugin.config.json` 模块导入 |
-| `selfcheck.js` | 83 项断言（不启窗口、不联网）；`[8] 合规` 组含运行时扫描（`node:` 前缀 / 动态 require / `process` / `eval`） |
-| `tools/selfcheck-regressions.js` | 22 项回归 |
+| `selfcheck.js` | 84 项断言（不启窗口、不联网）；`[8] 合规` 组含运行时扫描（`node:` 前缀 / 动态 require / `process` / `eval`） |
+| `tools/selfcheck-regressions.js` | 21 项行为回归（不读源码文本） |
+| `tools/review-tests.js` | 30 项数据正确性专项测试 |
+| `tools/lifecycle-tests.js` | 4 项假宿主生命周期竞态测试 |
 | `tools/verify_bundle.sh` | 交付总检：编译一致性 / 配置一致性 / 合规 grep / 语言 / 密钥 / 页面红线 |
 
 ## D · 装机与真机验收
@@ -70,9 +72,11 @@ https://github.com/shutiaoqiepian/class-rain/blob/HEAD/
 ## E · 门禁复跑（有执行环境就跑，没有就看上表数字）
 
 ```bash
-tsc -p tsconfig.json                    # 退出码必须是 0（非 0 = 类型检查没过）
-node selfcheck.js                       # 期望「全部通过：83 项」
-node tools/selfcheck-regressions.js     # 期望 22 / 22
+bash tools/build.sh                     # 构建并校验 tsc 5.9.3；退出码必须是 0
+node selfcheck.js                       # 期望「全部通过：84 项」
+node tools/selfcheck-regressions.js     # 期望 21 / 21
+node tools/review-tests.js              # 期望 30 项
+node tools/lifecycle-tests.js           # 期望 4 项
 bash tools/verify_bundle.sh             # 期望末行 VERIFY OK
 ```
 

@@ -31,7 +31,9 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 const { pathToFileURL } = require("url");
 
-const EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const EDGE_DEFAULT = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+/* M-3：浏览器路径可参数/环境变量覆盖；不再只认 Windows 上的一个写死路径 */
+let EDGE = process.env.AUDIT_BROWSER || EDGE_DEFAULT;
 const REPO = path.resolve(__dirname, "..");
 const DEFAULT_FILES = [
   path.join(REPO, "预览产物", "展开页-今日.html"),
@@ -337,6 +339,14 @@ const PROBE = String.raw`
   try { root = document.getElementById("cr-panel"); } catch (e) { bad("取 #cr-panel 抛错：" + e); }
   if (!root) { bad("#cr-panel 不存在：整页按 document.body 采集"); root = document.body; }
   var isPanel = root.id === "cr-panel";
+
+  /* 关键结构缺失必须是 ERROR，不能静默降级成 PASS（M-3） */
+  R.missing = [];
+  var REQUIRED_SELECTORS = ["#cr-panel", ".crp-body", ".crp-head", ".crp-title", ".crp-banner", ".crp-credit"];
+  for (var rq = 0; rq < REQUIRED_SELECTORS.length; rq++) {
+    try { if (!document.querySelector(REQUIRED_SELECTORS[rq])) R.missing.push(REQUIRED_SELECTORS[rq]); }
+    catch (e) { R.missing.push(REQUIRED_SELECTORS[rq] + "（查询抛错）"); }
+  }
 
   var de = document.documentElement;
   R.meta = { title: document.title, url: String(location.href), hasPanel: isPanel };
@@ -844,6 +854,8 @@ function buildFindings(one) {
 
   const errs = (P.errors || []).filter(Boolean);
   if (errs.length) add("WARN", "probe-errors", "采集期报错 " + errs.length + " 条", errs.slice(0, 6).join("；"));
+  const missing = P.missing || [];
+  if (missing.length) add("ERROR", "critical-missing", "关键选择器缺失 " + missing.length + " 个", missing.join("、"));
 
   /* 视口 / 面板框 */
   const vp = P.viewport, pn = P.panel, pr = pn.rect;
@@ -862,7 +874,7 @@ function buildFindings(one) {
   /* .crp-body 是否出现滚动（内容超出面板） */
   const bs = P.bodyScroll || {};
   if (!bs.found) {
-    add("WARN", "body-scroll", ".crp-body 不存在", "选择器 .crp-body 未命中（结构可能已改）");
+    add("ERROR", "body-scroll", ".crp-body 不存在", "关键选择器 .crp-body 未命中（结构可能已改）");
   } else if (bs.dy > TOL.overflow) {
     add("FAIL", "body-scroll", ".crp-body 出现纵向滚动（内容超出面板高度）",
       ".crp-body scrollHeight " + fmt(bs.scrollHeight) + " > clientHeight " + fmt(bs.clientHeight) + "（+" + fmt(bs.dy) +
@@ -972,7 +984,7 @@ function buildFindings(one) {
   /* 行数 */
   const lc = P.lineCount || [];
   for (const l of lc) {
-    if (!l.found) { add("WARN", "line-count", "行数目标元素不存在：" + l.sel, "选择器 " + l.sel + " 未命中（结构可能已改）"); continue; }
+    if (!l.found) { add(l.sev === "FAIL" ? "ERROR" : "WARN", "line-count", "行数目标元素不存在：" + l.sel, "选择器 " + l.sel + " 未命中（结构可能已改）"); continue; }
     if (l.visible === false) { add("WARN", "line-count", "行数目标元素不可见：" + l.sel, l.cls + " 不可见，无法量行数"); continue; }
     const ev = l.cls + "「" + l.text + "」lineHeight " + fmt(l.lineHeight) + " · clientHeight " + l.clientHeight + " → " +
       fmt(l.lines) + " 行（上限 " + l.max + "）· " + l.mode + " · clientW " + l.clientWidth + " / scrollW " + l.scrollWidth;
@@ -992,7 +1004,7 @@ function buildFindings(one) {
   } else {
     add("WARN", "font-ladder", "存在阶梯外字号 " + fl.offLadder.length + " 档",
       fl.offLadder.map((l) => fmt(l.px) + "px（" + l.count + " 处：" + l.samples.join("、") + "）").join("；") +
-      " · 全部分布 " + hist + " · 阶梯 " + FONT_LADDER.join("/") + "px（.crp-title 的 2rem≈32px 是 docs/02 已记录的例外）");
+      " · 全部分布 " + hist + " · 阶梯 " + FONT_LADDER.join("/") + "px");
   }
 
   return F;
@@ -1018,14 +1030,29 @@ function printReport(one, findings) {
 
 function main() {
   const args = process.argv.slice(2).filter((a) => a !== "");
-  const files = args.length ? args.map((a) => path.resolve(a)) : DEFAULT_FILES;
+  let files = [];
+  for (const a of args) {
+    if (a.startsWith("--browser=")) { EDGE = a.slice("--browser=".length); continue; }
+    files.push(path.resolve(a));
+  }
+  const explicitFiles = files.length > 0;
+  if (!explicitFiles) files = DEFAULT_FILES;
   const verbose = process.env.AUDIT_VERBOSE === "1";
 
   process.stdout.write("class-rain 展开页排版审计 · 目标视口 " + VIEW.width + "×" + VIEW.height + " · " + new Date().toISOString() + "\n");
 
+  if (!explicitFiles && process.env.AUDIT_NO_REGEN !== "1") {
+    const regen = spawnSync(process.execPath, [path.join(__dirname, "preview-panel.js"), "--fixture"], { encoding: "utf8" });
+    if (regen.status !== 0) {
+      process.stdout.write("[ ERR] 用当前代码 + 固定 fixture 重新生成预览失败：\n" + String(regen.stderr || regen.stdout || "").slice(-500) + "\n");
+      process.exit(2);
+    }
+    process.stdout.write("已用当前代码 + 固定 fixture 重新生成 预览产物/展开页-*.html\n");
+  }
+
   if (!fs.existsSync(EDGE)) {
-    process.stdout.write("[ ERR] 找不到无头 Edge：" + EDGE + "\n");
-    process.stdout.write("       本工具只认这个路径，不猜别家浏览器。装好 Edge 或改 EDGE 常量后重跑。\n");
+    process.stdout.write("[ ERR] 找不到浏览器：" + EDGE + "\n");
+    process.stdout.write("       用环境变量 AUDIT_BROWSER 或 --browser=<可执行文件路径> 指定 Edge/Chromium。\n");
     process.exit(2);
   }
 

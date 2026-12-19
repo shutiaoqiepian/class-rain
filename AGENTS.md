@@ -166,25 +166,31 @@
 | 要知道的 | 值 |
 |---|---|
 | 只改源码 | `main.ts`、`lib/*.ts` |
-| 不许手改 | `main.js`、`lib/*.js`（编译产物）、`dist/`（中间产物） |
-| 版本 | 2.2.0（`main.ts` 里的 `version`） |
+| 不许手改 | `dist/`（`tools/build.sh` 生成）、`dist-pack/`（`tools/pack.sh` 生成）；源码树没有 `main.js` / `lib/*.js` |
+| 版本 | 2.3.0（`main.ts` 里的 `version`；每次改动记在 `CHANGELOG.md`） |
 | 配置 | `plugin.config.json`（**JSON 模块导入**生效，不是 fs 读取）；代码里 `lib/config.ts` 的 `DEFAULTS` 打底 |
 | 持久化 | 只用 SDK 的 `anno.storage`，键 `forecast-snapshot`（上一次成功快照，6 小时过期） |
 
 ## 11. 编译与必跑检查
 
 ```bash
-K="/media/iflytek/用户盘/anno-plugin-devkit"     # 套件根目录（换机器用 ANNO_DEVKIT/TSC_BIN 覆盖，别改脚本）
-node "$K/tools/typescript/bin/tsc" -p tsconfig.json   # 退出码必须是 0（非 0 = 类型检查没过）
-cp dist/main.js . && cp dist/lib/*.js lib/        # tsc 会顺带输出 dist/plugin.config.json
-node selfcheck.js                                  # 期望：全部通过 83 项
-node tools/selfcheck-regressions.js                # 期望：22 / 22
-bash tools/verify_bundle.sh                        # 交付前：编译一致性 + 合规 + 语言 + 页面红线
+bash tools/build.sh                               # 唯一构建入口：main.ts + lib/*.ts → dist/
+node selfcheck.js                                 # 期望：全部通过 84 项
+node tools/selfcheck-regressions.js               # 期望：21 / 21
+node tools/review-tests.js                        # 期望：30 项
+node tools/lifecycle-tests.js                     # 期望：4 项
+bash tools/verify_bundle.sh                       # 交付前总检（先跑 build.sh）
 ```
 
 > `tsc` 有类型错误也会照常产出 `dist/`，所以「有产物」不等于「编译通过」。
-> 2026-12-13 起由 `lib/globals.d.ts` 补齐 `require` / `module` / `Buffer` 三个运行时全局声明，
-> 退出码回到 0；不要用 `@ts-nocheck` / `@ts-ignore` 去消错（见 `docs/04` 坑 16）。
+> `tools/build.sh` 校验 tsc 必须是 5.9.3；换机器用 `TSC_BIN` 或 `ANNO_DEVKIT` 指过去，别改脚本。
+> 不要再手抄编译产物回仓库：`dist/` 就是构建输出，仓库不跟踪 `main.js` / `lib/*.js`（2026-12-18 起）。
+> 不要用 `@ts-nocheck` / `@ts-ignore` 去消错（见 `docs/04` 坑 16）。
+
+**独立编译单元**：class-rain 自带 `tsconfig.json` 与唯一构建入口 `tools/build.sh`，只编
+`main.ts` + `lib/*.ts`，宿主只加载 `dist/`（或 `tools/pack.sh` 平铺出的交付卷）里的 JS。
+不再有 `lib/globals.d.ts` 这类全局声明：`require` 的声明收在 `lib/net.ts` / `lib/alarm.ts` 文件内，
+`module.exports` 改成 `export =`，`Buffer` 换成标准 `TextDecoder`。静态体检范围见 `docs/05`。
 
 ## 12. 三条硬红线（违反会被开发者打回）
 
@@ -209,6 +215,7 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
 | `docs/06-已知问题与待办.md` | 问题台账（P0-4 / P0-5 已处理） |
 | `docs/07-数据说明技术事实.md` | 改「关于此插件」文案时的事实依据 |
 | `docs/08-SDK接口缺失报告-2026-12-13.md` | 与开发者的接口交涉记录（含更正声明、逐条回执） |
+| `CHANGELOG.md` | 版本记录：每个版本改了什么、什么时候 |
 | `HANDOFF.md` / `README.md` | **开发者本人写的整改要求，人工基线，不得改写** |
 
 ## 14. 上游约束（公告栏宿主）
@@ -220,13 +227,13 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
 
 ---
 
-# 第三部分 · 当前状态与待办（2026-12-13 第五轮）
+# 第三部分 · 当前状态与待办（2026-12-19 · 2.3.0）
 
 ## 15. 已完成
 
 - **合规清零**：缓存/历史/配置三处 `fs` 全部移除；`lib/` 只用 `https`；取数只剩 HTTPS 直连。
 - **持久化接 SDK**：`anno.storage` 存一份快照，冷启动读回，写失败只记日志。
-- **全 TS**：`lib/` 8 个模块全部 `.ts`，编译产物随包；全仓库 0 处 `@ts-nocheck` / `@ts-ignore` / `as unknown as`。
+- **全 TS**：`lib/` 8 个模块全部 `.ts`，编译产物由构建脚本生成（2026-12-18 起不入库）；全仓库 0 处 `@ts-nocheck` / `@ts-ignore` / `as unknown as`。
 - **配置 JSON 模块导入**：`resolveJsonModule` + `import =`，JSON 仍独立维护，附带两条防"改了没生效"的断言。
 - **UI 可维护性**：多行 HTML 改模板字符串、删过程注释、
   「数据来源与图表说明」搬进「关于此插件」第五节。
@@ -276,19 +283,32 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
   渲染安全 15 项全过 · 恶意输入注入后 296 个标签内 0 个 `on*` 属性 · CSS 注入被拦。
 - 详见 `docs/06` 「第五轮」。
 
+### 2026-12-19 · 严格静态审查整改（2.3.0）
+
+- 复核 `HANDOFF.md` 顶部 2026-12-15 的 STATIC FAIL 审查要求，按 A~G 批整改，记录见 `docs/10` 与 `CHANGELOG.md`。
+- **类型与工程**：`strict` 全开，107 → 0；`any` 73 → 0；删除 `lib/globals.d.ts`；源码树不再跟踪 9 个 tsc 产物；
+  新增 `tools/build.sh` / `tools/pack.sh`；`verify_bundle.sh` 重写并校验 MANIFEST md5。
+- **数据与生命周期**：修 L-1 缺测当 0、L-14~L-16、L-7~L-10、L-20；修 L-2~L-6、L-17、L-18、CQ-5；
+  新增 `tools/review-tests.js`（30 项）与 `tools/lifecycle-tests.js`（4 项假宿主竞态）。
+- **配置与工具**：阈值由 `forecast_mode` 唯一决定并从 JSON 删掉两个键；`staleHours` 接入 `isStale`；
+  `fetchWeather` 预算修正；自检去掉 home 缓存依赖；`audit-panel.js` 浏览器路径支持 `AUDIT_BROWSER`/`--browser=`，
+  默认先用 `preview-panel.js --fixture` 重新生成；关键选择器缺失报 ERROR。
+- 版本号单一来源：`main.ts` 的 `plugin.version`；当前 **2.3.0**，记录 `CHANGELOG.md`。
+
 ## 16. 版本库与远程
 
 | 项 | 值 |
 |---|---|
 | 仓库 | https://github.com/shutiaoqiepian/class-rain （**PUBLIC**，默认分支 `main`） |
 | 凭据 | 已用 `gh auth setup-git` 配好 HTTPS 凭据助手，`git push` 不再询问；换机器要重做一次 |
-| 入库范围 | 源码 `.ts`、编译产物 `main.js` + `lib/*.js`、文档、`plugin.config.json` |
-| 不入库 | `dist/`（编译中间产物，见 `.gitignore`）、`node_modules/`、日志与编辑器杂项 |
+| 入库范围 | 源码 `.ts`、文档、`plugin.config.json`、工具脚本（`selfcheck.js`、`tools/*.js`、`tools/*.sh`） |
+| 不入库 | `dist/`、`dist-pack/`、`main.js`、`lib/*.js`（编译产物，见 `.gitignore`）、`node_modules/`、日志与编辑器杂项 |
 | 提交规范 | `chore|refactor|docs|fix|test: 一句话中文说明`，正文写清「为什么」与影响面 |
-| 日常流程 | 改 `.ts` → 编译 → 跑两套自检 → `git commit` → `git push` |
+| 日常流程 | 改 `.ts` → `bash tools/build.sh` → 跑自检 → `git commit` → `git push` |
 
-**改完必做**：`node selfcheck.js`（83 项）、`node tools/selfcheck-regressions.js`（22 项）、
-交付前 `bash tools/verify_bundle.sh`（编译一致性 + 合规 + 语言 + 密钥扫描 + 页面红线）。
+**改完必做**：`bash tools/build.sh`、`node selfcheck.js`（84 项）、`node tools/selfcheck-regressions.js`（21 项）、
+`node tools/review-tests.js`（30 项）、`node tools/lifecycle-tests.js`（4 项）；交付前 `bash tools/verify_bundle.sh`
+（构建 + 合规 + 语言 + 密钥扫描 + 页面红线）。
 
 **仓库是公开的**：提交前确认没有 token / 密钥 / 私人凭据混进去（`verify_bundle.sh` 已加密钥扫描，
 但新出现的平台前缀仍要靠人看一眼）。
@@ -307,6 +327,7 @@ bash tools/verify_bundle.sh                        # 交付前：编译一致性
 
 > 上表对应的证据、查到的具体事实与下一步动作，逐条写在 `docs/06` P2-3。
 > **当前只剩 3 条开放项，全部需要宿主或真机配合**，插件侧无遗留。
+> 2026-12-19：2.3.0 的严格静态审查整改已完成本地验证，详见 `CHANGELOG.md`、`docs/10`。
 
 ## 18. 已知风险
 
