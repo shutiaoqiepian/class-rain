@@ -306,6 +306,19 @@ bash tools/verify_bundle.sh                       # 交付前总检（先跑 bui
 | 提交规范 | `chore|refactor|docs|fix|test: 一句话中文说明`，正文写清「为什么」与影响面 |
 | 日常流程 | 改 `.ts` → `bash tools/build.sh` → 跑自检 → `git commit` → `git push` |
 
+### Git 提交身份（强制，AI 与人工都适用）
+
+**提交必须反映真实贡献归属，不得使用他人的身份。**
+
+- 本仓库（插件开发者）的身份：`shutiaoqiepian <shutiaoqiepian@users.noreply.github.com>`。
+- 用 AI 或自动化完成任务时，**不得使用运行机器上的 Git 默认身份**（那可能是别人的，例如公告栏开发者 `yt437700 <mstafyj@outlook.com>`）。曾因此把插件开发者的提交误署名成公告栏开发者，事后已改写历史纠正。
+- 提交前先确认身份：`git config user.name` 与 `git config user.email`。若不是本人，用一次性显式指定，不依赖任何默认值：
+  ```bash
+  git -c user.name="shutiaoqiepian" -c user.email="shutiaoqiepian@users.noreply.github.com" commit -m "..."
+  ```
+- 需要改写已推送的提交署名时，只改实际贡献者的那一笔；Author 与 Committer 都要正确，改完用 `git push --force-with-lease` 覆盖，并通知已拉取的人重新同步。
+- 历史里的既有身份是真实记录，不因整理或迁移而重写；只有署名错误时才允许纠正。
+
 **改完必做**：`bash tools/build.sh`、`node selfcheck.js`（84 项）、`node tools/selfcheck-regressions.js`（21 项）、
 `node tools/review-tests.js`（30 项）、`node tools/lifecycle-tests.js`（4 项）；交付前 `bash tools/verify_bundle.sh`
 （构建 + 合规 + 语言 + 密钥扫描 + 页面红线）。
