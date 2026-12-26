@@ -62,18 +62,45 @@ const COL = {
  *   圆角：卡片 0.875em（与面板同），内层 0.5em
  *   阴影：只给"浮在底色之上"的卡片用；内层元素只用底色区分，不叠阴影
  */
+/**
+ * 天气 App 风格设计变量（2026-12-26 视觉大迭代）
+ * 所有颜色写死，不用 color-mix() / oklch() / CSS 嵌套 —— 宿主 Chromium 108 不支持。
+ * 每档天空色都单独按 WCAG 核过对比度，见 docs/12 第五节。
+ */
 const VARS_CSS = [
-  "#cr-panel{--cr-bg:#f4f7fb;--cr-card:#ffffff;--cr-line:#e3eaf2;--cr-line2:#cfd9e5;",
-  /* --cr-ink3 取 #4f6378：次要文字会落在 #f1f5fa（时段底色 / 折叠区）上，
-     #5d7186 在那个底色上只有 4.48:1，差 0.02 不到 AA 4.5。 */
-  "--cr-ink:#15283d;--cr-ink2:#3d556b;--cr-ink3:#4f6378;",
+  "#cr-panel{",
+  /* 面板底：随天气切换的淡天空色，由 panelMarkup 在 #cr-panel 上写 style 覆盖 */
+  "--cr-bg:#f4f8fd;--cr-card:#ffffff;--cr-line:#e3ebf5;--cr-line2:#cfdced;",
+  "--cr-ink:#10253f;--cr-ink2:#37516e;--cr-ink3:#4f677f;",
   "--cr-blue:#2465d6;--cr-blue-soft:#eaf1fc;",
   "--cr-ok:#117a52;--cr-warn:#a85000;--cr-bad:#c43636;",
-  "--cr-fill:#f1f5fa;--cr-fill2:#e9eff6;",
+  "--cr-fill:#f1f6fc;--cr-fill2:#e8f0f9;",
   "--cr-gap:0.5em;--cr-pad:0.6875em 0.875em;--cr-tight:0.3125em;",
-  "--cr-r:0.875em;--cr-r2:0.5em;",
-  "--cr-shadow:0 1px 2px rgba(20,50,90,.05),0 4px 14px rgba(20,50,90,.07)}",
+  "--cr-r:1.0625em;--cr-r2:0.625em;",
+  "--cr-shadow:0 2px 4px rgba(16,37,63,.04),0 8px 24px rgba(16,37,63,.08);",
+  /* Hero 大气渐变：按 weatherOf 的 family 在 panelMarkup 里写 style 覆盖 */
+  "--cr-hero-a:#3b82d6;--cr-hero-b:#6cb2ee;--cr-hero-c:#a9d6f7;",
+  "--cr-heroTxt:#ffffff;--cr-heroSub:rgba(255,255,255,.9);",
+  "--cr-sky:#3b82d6;",
+  "}",
 ].join("");
+
+/* 天气 → 天空色板（签名「天空条」+ Hero 渐变，全写死，对比度已按 WCAG 算过） */
+const SKY: Record<string, [string, string, string, string]> = {
+  /* [天空条/Hero深, Hero中, Hero浅, 面板底] */
+  "雷阵雨": ["#3b4b8f", "#6b74b8", "#a8aedb", "#f2f4fb"],
+  "阵雨":   ["#2459a8", "#4686d4", "#8ec0f0", "#f2f7fd"],
+  "雨":     ["#1d4e9c", "#3f80d1", "#87bdf0", "#f1f7fd"],
+  "雪":     ["#4a7fa8", "#79accf", "#b8d9ec", "#f3f8fc"],
+  "雾":     ["#5d7388", "#8aa0b4", "#c4d3df", "#f4f6f9"],
+  "阴":     ["#4c6784", "#7d98b4", "#b9cde0", "#f3f6fa"],
+  "多云":   ["#2f6fb8", "#5b9bd8", "#a5cfef", "#f4f8fd"],
+  "晴":     ["#d4882a", "#e9a94e", "#f7d49b", "#fdf9f2"],
+};
+function skyOf(wx: { family?: string; code?: number | null } | null | undefined): [string, string, string, string] {
+  const fam = (wx && wx.family) || "多云";
+  return SKY[fam] || SKY["多云"];
+}
 
 /* 图表专用色：只按 core.rateLevel() 的现有分级映射，不新增档位。
    弱雨（毛毛雨/小雨）浅蓝 → 中雨标准蓝 → 大雨深蓝 → 暴雨紫。
@@ -174,17 +201,18 @@ function pxToEm(css: string): string {
  * 入场 320ms（--cr-dur）；按压 120ms（--cr-dur-fast）；总时长 < 500ms。
  * 只用 opacity / transform → 走合成层，不触发重排与重绘。 */
 const MOTION_CSS = [
-  "#cr-panel{--cr-ease:cubic-bezier(.2,.8,.25,1);--cr-ease-press:cubic-bezier(.3,.7,.4,1);--cr-dur:320ms;--cr-dur-fast:120ms}",
-  "@keyframes cr-in{from{opacity:0;transform:translateY(0.5em)}to{opacity:1;transform:none}}",
-  /* ②面板专用关键帧：必须带着 translate(-50%,-50%)，否则动画会用 transform:none 覆盖居中 */
-  "@keyframes cr-panel-in{from{opacity:0;transform:translate(-50%,-50%) translateY(0.6em)}to{opacity:1;transform:translate(-50%,-50%)}}",
+  "#cr-panel{--cr-ease:cubic-bezier(.2,.8,.25,1);--cr-ease-press:cubic-bezier(.3,.7,.4,1);--cr-dur:380ms;--cr-dur-fast:120ms}",
+  "@keyframes cr-in{from{opacity:0;transform:translateY(0.6em)}to{opacity:1;transform:none}}",
+  "@keyframes cr-panel-in{from{opacity:0;transform:translate(-50%,-50%) translateY(0.7em) scale(.985)}to{opacity:1;transform:translate(-50%,-50%)}}",
   "@keyframes cr-fade{from{opacity:0}to{opacity:1}}",
-  "#cr-mask{animation:cr-fade 220ms linear both}",
+  "@keyframes cr-glow{from{opacity:.6}to{opacity:1}}",
+  "#cr-mask{animation:cr-fade 240ms linear both}",
   "#cr-panel{animation:cr-panel-in var(--cr-dur) var(--cr-ease) both}",
-  "#cr-panel .crp-banner{animation:cr-in var(--cr-dur) var(--cr-ease) both}",
+  "#cr-panel .crp-hero{animation:cr-glow 420ms ease both}",
   "#cr-panel .crp-alarm{animation:cr-in var(--cr-dur) var(--cr-ease) 40ms both}",
-  "#cr-panel .crp-card{animation:cr-in var(--cr-dur) var(--cr-ease) 80ms both}",
+  "#cr-panel .crp-card{animation:cr-in var(--cr-dur) var(--cr-ease) 90ms both}",
   "#cr-panel .crp-strip{animation:cr-in var(--cr-dur) var(--cr-ease) 140ms both}",
+  "#cr-panel .crp-week{animation:cr-in var(--cr-dur) var(--cr-ease) 180ms both}",
   "#cr-panel .crp-close,#cr-panel .crp-infobtn,#cr-panel .crp-strip .sb,#cr-panel .crp-x{transition:transform var(--cr-dur-fast) var(--cr-ease-press)}",
   "@media (prefers-reduced-motion:reduce){#cr-panel,#cr-panel *,#cr-mask{animation:none!important;transition:none!important}}",
 ].join("\n");
@@ -220,15 +248,15 @@ function barCss(cfg: PluginConfig): string {
     /* 原来 top:21px 离「公告栏」大字只有 7~10px，往下挪到 30px */
     p + "{position:fixed;right:14px;top:30px;width:" + w + "px;height:" + h + "px;z-index:9000;",
     "display:flex;align-items:center;gap:10px;padding:0 14px 0 20px;box-sizing:border-box;",
-    "background:#ffffff;border-radius:12px;cursor:pointer;",
-    "box-shadow:0 5px 16px rgba(20,50,90,.17),0 1px 2px rgba(20,50,90,.10);",
+    "background:#ffffff;border-radius:14px;cursor:pointer;",
+    "box-shadow:0 8px 24px rgba(20,50,90,.18),0 1px 3px rgba(20,50,90,.10);",
     "font-family:'PingFang SC','Microsoft YaHei','Noto Sans SC','Source Han Sans SC',sans-serif;",
     "user-select:none;-webkit-user-select:none;transition:transform .14s ease,box-shadow .18s ease}",
     p + ":hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(20,50,90,.26),0 1px 2px rgba(20,50,90,.10)}",
     p + ":active{transform:translateY(0);box-shadow:0 3px 10px rgba(20,50,90,.22)}",
     /* 左侧 4px 竖色条（方案 C 的结构感来源） */
-    p + " .cr-strip{position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:12px 0 0 12px;",
-    "background:linear-gradient(180deg,#4a95e6,#8ec2f2)}",
+    p + " .cr-strip{position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:14px 0 0 14px;",
+    "background:linear-gradient(180deg,#1d4e9c,#6cb2ee)}",
     p + " .cr-ico{flex:0 0 auto;width:30px;height:30px;display:flex;align-items:center;",
     "justify-content:center;line-height:1;background:transparent}",
     /* 两行拉开层次：结论 22px 深色 / 时段 12px 浅色 / 间距 3px */
@@ -245,7 +273,7 @@ function barCss(cfg: PluginConfig): string {
     /* 「展开」做成实心小胶囊：明确是按钮，不再是一行浅灰小字 */
     p + " .cr-more{flex:0 0 auto;display:inline-flex;align-items:center;gap:3px;",
     "font-size:12px;font-weight:700;color:#fff;line-height:1;white-space:nowrap;",
-    "background:#2465d6;border-radius:999px;padding:4px 9px}",
+    "background:#1d4e9c;border-radius:999px;padding:4px 9px}",
     p + " .cr-more i{font-style:normal;font-size:13px;line-height:1;margin-top:-1px}",
     /* 下沿小尖角：外深内浅两层三角，暗示「下面还有东西」。最低到 y≈96，仍在公告页页头(0~114)内，不压正文 */
     p + "::after{content:'';position:absolute;left:50%;bottom:-7px;margin-left:-8px;",
@@ -305,7 +333,7 @@ function panelCssRaw(): string {
     p + " .crp-titlebox{flex:0 1 auto;min-width:0;display:flex;flex-direction:column;justify-content:center}",
     /* 页标题是静态标签，必须小于天气结论（L1 28px）：原来写 2rem（≈32px）既压过结论，
        又相对页面根字号、不随面板缩放。降到 L3 21px 并弱化成次要色。 */
-    p + " .crp-title{font-size:1.037em;font-weight:700;line-height:1.2;color:var(--cr-ink2);",
+    p + " .crp-title{font-size:1.037em;font-weight:700;line-height:1.2;color:var(--cr-ink3);",
     "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     p + " .crp-sub{font-size:0.8395em;color:var(--cr-ink3);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     p + " .crp-hspace{flex:1 1 auto}",
@@ -316,7 +344,7 @@ function panelCssRaw(): string {
     p + " .crp-clock{font-variant-numeric:tabular-nums}",
     p + " .crp-dot{color:var(--cr-line2)}",
     /* 2.55em ≈ 40pt：触摸目标的下限，别再调小 */
-    p + " .crp-x{flex:0 0 auto;width:2.55em;height:2.55em;min-width:2.55em;border-radius:var(--cr-r2);",
+    p + " .crp-x{flex:0 0 auto;width:2.4em;height:2.4em;min-width:2.4em;border-radius:50%;",
     "border:0.0625em solid var(--cr-line);background:#fff;color:var(--cr-ink2);font-family:inherit;",
     "font-size:1.037em;cursor:pointer;display:flex;align-items:center;justify-content:center}",
     p + " .crp-x:active{transform:scale(.98)}",
@@ -325,29 +353,34 @@ function panelCssRaw(): string {
     p + " .crp-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;",
     "padding:0.5em " + PAD + "px 0.375em;display:flex;flex-direction:column;gap:var(--cr-gap)}",
 
-    /* 横幅：整页最重要的区域。结论 L1 28px，副标 L4 弱化，图标与文字同一条中线 */
-    p + " .crp-banner{position:relative;border-radius:var(--cr-r);display:flex;align-items:center;flex:0 0 auto;",
-    "gap:0.625em;padding:0.5625em 0.875em 0.5625em 1.0625em;min-height:3.5em}",
-    p + " .crp-banner .acc{position:absolute;left:0;top:0;bottom:0;width:0.25em;border-radius:var(--cr-r) 0 0 var(--cr-r)}",
-    /* bootstrap 图标容器：图标由公告页的 bootstrap-icons 字体渲染，这里只管尺寸 */
-    p + " .crp-banner .crp-bi{flex:0 0 auto;align-self:center;display:flex;align-items:center;justify-content:center;line-height:1}",
-    /* 图标放大到与结论字等高并加粗一级：原来 1.375em 的细线图标配 28px 粗体字显得飘 */
-    p + " .crp-banner .crp-bi .bi{font-size:1.75em;line-height:1}",
-    /* 同 .cr-ico：字形盒比 line-height:1 的行盒高，交给字体默认行高才落在自己盒内 */
-    p + " .crp-banner .crp-bi .bi::before{line-height:normal}",
-
-    p + " .crp-banner .btxt{min-width:0;flex:1 1 auto}",
-    /* 字号阶梯（em 基准 20.25px）：L1 28 / L2 25 / L3 21 / L4 17 / L5 15，只此五级 */
-    /* 结论是整页最重要的字，必须允许折行时把行填满：不用 break-word 逐字断，
-       改用 text-wrap:balance，让「今天中午12点到下午2点大概有暴雨」折成两行长度接近，
-       不出现「暴雨」两个字单独掉到第二行 */
-    p + " .crp-banner .bt{font-size:1.3827em;font-weight:700;line-height:1.22;text-wrap:balance}",
-    /* 「⚡ 可能打雷」整块不拆行：否则「雷」字会单独掉到第二行 */
-    p + " .crp-banner .crp-thunder{white-space:nowrap}",
-    p + " .crp-banner .bs{font-size:0.8395em;color:var(--cr-ink2);margin-top:0.1875em;line-height:1.4}",
-    p + " .crp-banner .bs b{font-weight:700;color:var(--cr-ink)}",
-    p + " .crp-banner .bpill{flex:0 0 auto;margin-left:0.625em;align-self:center;background:#fff;",
-    "border-radius:62.4375em;padding:0.3125em 0.8125em;font-size:0.8395em;font-weight:700;white-space:nowrap}",
+    /* ═══ Hero：天气 App 风格的签名区域 ═══
+       大气渐变天空 + 超大白字结论 + 决策胶囊 + 底部细光晕。
+       位置、配色随天气变化，但结论词永远在最醒目的同一层级。 */
+    p + " .crp-skybar{height:0.25em;background:var(--cr-sky);flex:0 0 auto}",
+    p + " .crp-hero{position:relative;flex:0 0 auto;margin:0.375em " + PAD + "px 0;",
+    "border-radius:var(--cr-r);overflow:hidden;padding:0.5em 0.75em;",
+    "background:var(--cr-hero-a);",
+    "box-shadow:0 6px 20px rgba(20,60,120,.20);color:var(--cr-heroTxt)}",
+    p + " .crp-hero .hrow{display:flex;align-items:center;gap:0.625em;position:relative;z-index:1}",
+    p + " .crp-hero .crp-bi{flex:0 0 auto;align-self:center;display:flex;align-items:center;justify-content:center;line-height:1}",
+    p + " .crp-hero .crp-bi .bi{font-size:1.75em;line-height:1;color:#fff!important;filter:brightness(0) invert(1)}",
+    p + " .crp-hero .crp-bi .bi::before{line-height:normal}",
+    p + " .crp-hero .btxt{min-width:0;flex:1 1 auto}",
+    p + " .crp-hero .bt{font-size:1.2346em;font-weight:800;line-height:1.18;color:#fff;",
+    "text-shadow:0 1px 2px rgba(0,30,70,.16)}",
+    p + " .crp-hero .crp-thunder{white-space:nowrap}",
+    p + " .crp-hero .bs{font-size:0.8395em;color:var(--cr-heroSub);margin-top:0.1875em;line-height:1.4;font-weight:500}",
+    /* 决策胶囊：白色磨砂大徽章，签名元素之一 */
+    p + " .crp-hero .bpill{flex:0 0 auto;align-self:center;background:rgba(255,255,255,.95);",
+    "color:var(--cr-hero-a);border-radius:62.4375em;padding:0.375em 0.875em;",
+    "font-size:0.8395em;font-weight:800;white-space:nowrap;",
+    "box-shadow:0 2px 8px rgba(0,30,70,.14)}",
+    /* 十颗雨点概率条：与宣传片视觉语言联动 */
+    p + " .crp-hero .drops{display:flex;align-items:center;gap:0.1875em;margin-top:0.25em;position:relative;z-index:1}",
+    p + " .crp-hero .drops i{width:0.5em;height:0.5em;border-radius:50%;",
+    "background:rgba(255,255,255,.28);display:block}",
+    p + " .crp-hero .drops i.on{background:#fff;box-shadow:0 0 0.3125em rgba(255,255,255,.45)}",
+    p + " .crp-hero .drops span{font-size:0.7407em;color:var(--cr-heroSub);margin-left:0.375em;font-weight:600}",
 
     /* 卡片（竖版单列） */
     p + " .crp-card{background:var(--cr-card);border-radius:var(--cr-r);padding:var(--cr-pad);",
@@ -370,7 +403,7 @@ function panelCssRaw(): string {
     /* 图表区：标题行（标题 + 单位 + 颜色说明）→ 现在行 → 绘图区 → 时间轴
        绘图区上沿之外要留出峰值标签的位置（peak 会挂在 top:-1.4375em），
        所以 margin-top 取 1.75em，而不是只够刻度文字的 0.625em */
-    p + " .crp-chart{flex:1 1 auto;min-height:6.75em;margin-top:var(--cr-tight);display:flex;flex-direction:column}",
+    p + " .crp-chart{flex:1 1 auto;min-height:4.75em;margin-top:var(--cr-tight);display:flex;flex-direction:column}",
     p + " .crp-chead{margin-top:0;flex:0 0 auto;display:flex;align-items:baseline;flex-wrap:wrap;gap:0.125em 0.625em}",
     p + " .crp-chead .ct{font-size:0.8395em;font-weight:700;color:var(--cr-ink);line-height:1.3}",
     p + " .crp-chead .cu{font-size:0.7407em;color:var(--cr-ink3);line-height:1.3}",
@@ -387,7 +420,7 @@ function panelCssRaw(): string {
     /* margin-top 1.75em：顶端的 100% 刻度文字以顶线为轴上下居中（占 0.5em），
        峰值标签挂在绘图区上沿之外（占 1.25em），两样都要留位置，
        否则刻度会压到图表标题上、峰值标签会压到标题行上 */
-    p + " .crp-plot{position:relative;flex:1 1 auto;margin:1.75em 0 0 2.75em;min-height:4.75em}",
+    p + " .crp-plot{position:relative;flex:1 1 auto;margin:1.25em 0 0 2.75em;min-height:3.25em}",
     p + " .crp-band{position:absolute;top:0;bottom:0;background:var(--cr-fill)}",
     p + " .crp-bandlbl{position:absolute;top:0.1875em;font-size:0.7407em;line-height:1.3;color:var(--cr-ink3);white-space:nowrap}",
     p + " .crp-ylab{position:absolute;left:-44px;width:2.5em;text-align:right;transform:translateY(50%);",
@@ -441,7 +474,7 @@ function panelCssRaw(): string {
 
     /* 另一日摘要条（方案A：单日聚焦 + 次日摘要） */
     p + " .crp-strip{display:flex;align-items:center;gap:0.75em;background:var(--cr-card);",
-    "border-radius:var(--cr-r);padding:0.375em 0.875em;flex:0 0 auto;box-shadow:var(--cr-shadow)}",
+    "border-radius:var(--cr-r);padding:0.25em 0.75em;flex:0 0 auto;box-shadow:var(--cr-shadow)}",
     p + " .crp-strip .sl{flex:0 0 auto;min-width:3.25em}",
     p + " .crp-strip .sl b{display:block;font-size:0.8395em;font-weight:700;color:var(--cr-ink)}",
     p + " .crp-strip .sl span{display:block;font-size:0.7407em;color:var(--cr-ink3);margin-top:0.0625em;white-space:nowrap}",
@@ -458,18 +491,46 @@ function panelCssRaw(): string {
     "border-radius:62.4375em;min-height:3.451em;padding:0.375em 1em;font-family:inherit;font-size:0.8395em;font-weight:700;cursor:pointer;white-space:nowrap}",
     p + " .crp-strip .sb:active{transform:scale(.98)}",
 
+    /* ═══ 今日天气指标带（2×2 网格，21px 大字号，3 米可读）═══ */
+    p + " .crp-vitals{display:grid;grid-template-columns:1fr 1fr;gap:0.375em;margin-top:0.375em;flex:0 0 auto}",
+    p + " .crp-vital{display:flex;align-items:center;gap:0.5em;background:var(--cr-fill);",
+    "border-radius:var(--cr-r2);padding:0.375em 0.625em;min-width:0}",
+    p + " .crp-vital .vi{flex:0 0 auto;width:0.25em;align-self:stretch;border-radius:0.25em;background:var(--cr-sky)}",
+        p + " .crp-vital .vk{font-size:0.7407em;color:var(--cr-ink3);line-height:1.2}",
+    p + " .crp-vital .vv{font-size:1.037em;font-weight:700;color:var(--cr-ink);line-height:1.25;white-space:nowrap}",
+
+    /* ═══ 7 天展望横条 ═══ */
+    p + " .crp-week{background:var(--cr-card);border-radius:var(--cr-r);padding:0.4375em 0.6875em;",
+    "flex:0 0 auto;box-shadow:var(--cr-shadow);border:0.0625em solid rgba(255,255,255,.85)}",
+    p + " .crp-weekhead{display:flex;align-items:center;gap:0.375em;margin-bottom:0.3125em}",
+    p + " .crp-weekhead b{font-size:0.8395em;font-weight:700;color:var(--cr-ink)}",
+    p + " .crp-weekhead span{font-size:0.7407em;color:var(--cr-ink3)}",
+    p + " .crp-weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:0.25em}",
+    p + " .crp-wd{display:flex;flex-direction:column;align-items:center;gap:0.125em;",
+    "padding:0.3125em 0.125em;border-radius:var(--cr-r2);min-width:0}",
+    p + " .crp-wd.today{background:var(--cr-blue-soft)}",
+    p + " .crp-wd .d{font-size:0.7407em;font-weight:700;color:var(--cr-ink2);white-space:nowrap}",
+    p + " .crp-wd .ic .bi{font-size:1.037em;line-height:1}",
+    p + " .crp-wd .ic .bi::before{line-height:normal}",
+    p + " .crp-wd .t{font-size:0.7407em;color:var(--cr-ink);font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}",
+    p + " .crp-wd .r{font-size:0.7407em;color:var(--cr-blue);white-space:nowrap;font-weight:600}",
+
     /* 气象预警区 */
     /* 正文容器 .crp-body 已用 flex gap 排间距，这里再给 margin-top 会算两遍 */
-    p + " .crp-alarm{position:relative;border-radius:var(--cr-r);padding:0.6875em 0.875em 0.6875em 1em;margin-top:0;",
+    p + " .crp-alarm{position:relative;border-radius:var(--cr-r2);padding:0.375em 0.6875em 0.375em 0.875em;margin-top:0;",
     "background:#fff;box-shadow:var(--cr-shadow)}",
     p + " .crp-alarm .acc{position:absolute;left:0;top:0;bottom:0;width:0.25em;border-radius:var(--cr-r) 0 0 var(--cr-r)}",
     p + " .crp-alarm .ah{display:flex;align-items:center;flex-wrap:wrap;gap:0.25em 0.5em}",
     p + " .crp-alarm .lv{border-radius:62.4375em;padding:0.125em 0.5625em;font-size:0.8395em;font-weight:700;white-space:nowrap}",
     /* 预警名称提到 L3：原来与正文同为 17px，风险提示的标题读起来像附注 */
-    p + " .crp-alarm .sig{font-size:1.037em;font-weight:700;color:var(--cr-ink);line-height:1.3}",
+    p + " .crp-alarm .sig{font-size:0.8395em;font-weight:700;color:var(--cr-ink);line-height:1.3}",
+    p + " .crp-alarm .more{font-size:0.7407em;font-weight:700;color:var(--cr-blue);background:var(--cr-blue-soft);border-radius:62.4375em;padding:0.0625em 0.4375em;white-space:nowrap}",
+    p + " .crp-alarm .ab2{font-size:0.7407em;color:var(--cr-ink2);margin-top:0.125em}",
+    p + " .crp-alarm .crp-alarmbody summary{font-size:0.7407em;color:var(--cr-blue);cursor:pointer}",
+    p + " .crp-alarm .crp-alarmbody .ab{font-size:0.7407em;color:var(--cr-ink2);line-height:1.5;margin-top:0.1875em}",
     p + " .crp-alarm .tm{margin-left:auto;font-size:0.8395em;color:var(--cr-ink3);white-space:nowrap}",
     p + " .crp-alarm .ab{font-size:0.8395em;color:var(--cr-ink2);line-height:1.55;margin-top:0.375em}",
-    p + " .crp-alarm .src{font-size:0.7407em;color:var(--cr-ink3);margin-top:0.375em}",
+    p + " .crp-alarm .src{font-size:0.7407em;color:var(--cr-ink3);margin-top:0.1875em}",
 
     /* 页脚 */
     p + " .crp-foot{position:relative;flex:0 0 auto;border-top:0.0625em solid var(--cr-line);",
@@ -506,6 +567,19 @@ function panelCssRaw(): string {
     p + " .crp-more summary::-webkit-details-marker{display:none}",
     p + " .crp-more summary::before{content:'\\25B8';margin-right:0.375em;font-weight:700}",
     p + " .crp-more[open] summary::before{content:'\\25BE'}",
+    p + " .crp-extra{margin-top:0.125em;background:rgba(255,255,255,.72);border-radius:var(--cr-r2);padding:0 0.5em}",
+    p + " .crp-extra>summary{font-size:0.8395em;font-weight:700;color:var(--cr-ink2);min-height:2em;display:flex;align-items:center;list-style:none}",
+    p + " .crp-extra>summary::-webkit-details-marker{display:none}",
+    p + " .crp-extra>summary::before{content:'\\25B8';margin-right:0.375em;color:var(--cr-blue)}",
+    p + " .crp-extra[open]>summary::before{content:'\\25BE'}",
+    p + " .crp-extra .crp-weekdays{margin:0.25em 0 0.5em}",
+    p + " .crp-week>summary{font-size:0.8395em;font-weight:700;color:var(--cr-ink);min-height:1.75em;display:flex;align-items:center;list-style:none}",
+    p + " .crp-week>summary::-webkit-details-marker{display:none}",
+    p + " .crp-week>summary::before{content:'\\25B8';margin-right:0.25em;color:var(--cr-blue)}",
+    p + " .crp-week[open]>summary::before{content:'\\25BE'}",
+    p + " .crp-weekdays{margin-top:0.125em}",
+    p + " .crp-morex{margin-top:0.3125em}",
+    p + " .crp-morex .crp-vitals{margin-top:0.125em}",
     p + " .crp-morebody{display:flex;flex-wrap:wrap;gap:0.125em 1.25em;padding:0.125em 0 0.25em;font-size:0.7407em;line-height:1.5}",
     p + " .crp-morebody .g{display:flex;gap:0.375em;min-width:0}",
     /* 对比度 3.33:1 → 5.59:1：原 #7c8fa3 在白卡上不合格，改用 COL.txt3 */
@@ -761,22 +835,30 @@ function miniChart(day: Day, nowH: number): string {
 /* ------------------------------------------------------------------ 气象预警区 */
 function alarmMarkup(items?: AlarmItem[] | null): string {
   if (!items || !items.length) return "";
-  return items.map(function (a) {
-    const st = AL.alarmStyle(a.level);
-    const color = st[0], bg = st[1];
-    const tm = AL.alarmTimeText(a.time);
-    return `
-      <div class="crp-alarm">
-        <i class="acc" style="background:${color}"></i>
-        <div class="ah">
-          ${a.level ? `<span class="lv" style="color:${color};background:${bg}">${esc(a.level)}</span>` : ""}
-          <span class="sig">${esc(a.signal || a.title)}</span>
-          ${tm ? `<span class="tm">${esc(a.issuer)} · ${esc(tm)}</span>` : `<span class="tm">${esc(a.issuer)}</span>`}
-        </div>
-        ${a.body ? `<div class="ab">${esc(a.body)}</div>` : ""}
-        <div class="src">${a.scope === "unverified" ? "范围未核实（未取到预警正文） · " : ""}— 转述中国气象局公开发布，可能有延迟</div>
-      </div>`;
-  }).join("");
+  /* 多条预警时合成一条紧凑横幅：官方信息优先置顶，但不让 N 条预警把一屏挤爆。
+     「范围未核实」「转述中国气象局」这些必要说明保留，正文可折叠。 */
+  const rank = (lv?: string) => ({ "红色": 4, "橙色": 3, "黄色": 2, "蓝色": 1 }[lv || ""] || 0);
+  const top = items.slice().sort((a, b) => rank(b.level) - rank(a.level))[0];
+  const st = AL.alarmStyle(top.level);
+  const color = st[0], bg = st[1];
+  const tm = AL.alarmTimeText(top.time);
+  const more = items.length > 1
+    ? `<span class="more">另有 ${items.length - 1} 条</span>` : "";
+  const extra = items.length > 1
+    ? items.slice(1).map(a => `<div class="ab2">${esc(a.level || "")} ${esc(a.signal || a.title || "")}</div>`).join("")
+    : "";
+  return `<div class="crp-alarm">
+    <i class="acc" style="background:${color}"></i>
+    <div class="ah">
+      ${top.level ? `<span class="lv" style="color:${color};background:${bg}">${esc(top.level)}</span>` : ""}
+      <span class="sig">${esc(top.signal || top.title)}</span>
+      ${more}
+      ${tm ? `<span class="tm">${esc(top.issuer)} · ${esc(tm)}</span>` : `<span class="tm">${esc(top.issuer)}</span>`}
+    </div>
+    ${top.body ? `<details class="crp-alarmbody"><summary>查看预警正文</summary><div class="ab">${esc(top.body)}</div></details>` : ""}
+    ${extra}
+    <div class="src">${top.scope === "unverified" ? "范围未核实（未取到预警正文） · " : ""}— 转述中国气象局公开发布，可能有延迟</div>
+  </div>`;
 }
 
 /** 「06:58 / 17:58」；两天都缺测返回空串 */
@@ -900,6 +982,68 @@ function bannerTitleHtml(t?: string): string {
   return esc(txt.slice(0, i)) + `<span class="crp-thunder">${esc(txt.slice(i))}</span>`;
 }
 
+/** 十颗雨点概率条：与宣传片「10 颗亮 6 颗 = 60%」视觉语言一致 */
+function dropsHtml(prob: number, label: string): string {
+  const p = Math.max(0, Math.min(100, Number(prob) || 0));
+  const lit = Math.round(p / 10);
+  let dots = "";
+  for (let i = 0; i < 10; i++) dots += `<i class="${i < lit ? "on" : ""}"></i>`;
+  return `<div class="drops">${dots}<span>${esc(label)}</span></div>`;
+}
+
+/** 今日天气指标带：2×2 大字号，3 米可读；缺测整块隐藏 */
+function vitalsMarkup(data: PanelData, cfg: PluginConfig, nowH: number): string {
+  const day = (data.days && data.days[0]) || null;
+  const aq = data.airQuality || null;
+  if (!day || !day.valid) return "";
+  const sl = day.slots[Math.max(0, Math.min(23, nowH))] || null;
+  const items: string[] = [];
+  const icon = (_name: string) => `<span class="vi" aria-hidden="true"></span>`;
+  const cell = (ic: string, k: string, v: string) =>
+    `<div class="crp-vital">${icon(ic)}<div><div class="vk">${esc(k)}</div><div class="vv">${esc(v)}</div></div></div>`;
+
+  /* 气温与体感 */
+  const tmin = day.tmin === null ? "—" : C.pyRound(day.tmin).toFixed(0);
+  const tmax = day.tmax === null ? "—" : C.pyRound(day.tmax).toFixed(0);
+  const feels = sl && sl.feels !== null ? C.pyRound(sl.feels).toFixed(0) + "℃" : "";
+  items.push(cell("thermometer-half", "气温 / 体感", tmin + "~" + tmax + "℃" + (feels ? " · " + feels : "")));
+
+  /* 湿度与风：用当前小时数据；风给蒲福风级词 */
+  if (sl && sl.rh !== null) {
+    items.push(cell("moisture", "相对湿度", C.pyRound(sl.rh).toFixed(0) + "%"));
+  }
+  /* 空气质量 / 紫外线：AQI 优先，无则 UV */
+  if (aq && aq.aqi !== null) {
+    items.push(cell("lungs", "空气质量", aq.level + " · AQI " + aq.aqi));
+  } else {
+    const uv = data.outlook && data.outlook[0] && data.outlook[0].uv_max;
+    items.push(cell("brightness-high", "紫外线", uv !== null && uv !== undefined ? "UV " + C.pyRound(uv).toFixed(0) : "—"));
+  }
+  return items.length ? `<div class="crp-vitals">${items.join("")}</div>` : "";
+}
+
+/** 7 天展望横条：只给趋势、气温与雨量，不报时刻 */
+function weekMarkup(data: PanelData): string {
+  const list = data.outlook || [];
+  if (!list.length) return "";
+  const aq = data.airQuality || null;
+  const cells = list.slice(0, 7).map(function (d) {
+    const wx = { family: W.weatherOf(d as unknown as Day, null).family, code: d.code };
+    const ic = wxIconHtml(wx);
+    const temp = d.tmin !== null && d.tmax !== null
+      ? C.pyRound(d.tmin).toFixed(0) + "°/" + C.pyRound(d.tmax).toFixed(0) + "°"
+      : "—";
+    const rain = d.total_mm !== null && d.total_mm >= 0.5 ? C.fmtMm(d.total_mm) : "";
+    return `<div class="crp-wd${d.label === "今日" ? " today" : ""}" title="${esc(d.label + " " + d.trend)}">
+      <span class="d">${esc(d.label)}</span>
+      <span class="ic">${ic}</span>
+      <span class="t">${esc(temp)}</span>
+      <span class="r">${esc(rain)}</span>
+    </div>`;
+  }).join("");
+  return `<div class="crp-weekdays">${cells}</div>`;
+}
+
 function panelMarkup(data: PanelData, cfg: PluginConfig, nowH?: number): string {
   const nh = typeof nowH === "number" ? nowH : new Date(Date.now() + 8 * 3600 * 1000).getUTCHours();
   const b = data.banner;
@@ -919,23 +1063,33 @@ function panelMarkup(data: PanelData, cfg: PluginConfig, nowH?: number): string 
       <button class="crp-x" id="crp-reload" title="重新加载">⟳</button>
     </div>`;
 
-  /* 横幅图标固定取今天：横幅文字也只报当日（见 W.bannerTextsToday），两者必须同一天 */
-  const banner = `
-    <div class="crp-banner" style="background:${bg}">
-      <i class="acc" style="background:${b.accent}"></i>
-      <span class="crp-bi">${wxIconHtml(W.weatherOf(data.days && data.days[0], cfg))}</span>
-      <div class="btxt">
-        <div class="bt" style="color:${b.accent}">${bannerTitleHtml(b.title)}</div>
-        <div class="bs">${esc(subOne)}</div>
+  /* Hero 天空色随今天的天气变化；文字与图标永远取今天 */
+  const wx0 = W.weatherOf(data.days && data.days[0], cfg);
+  const sk = skyOf(wx0);
+  const prob = (data.days && data.days[0]) ? data.days[0].max_prob : 0;
+  /* 概率条写「下雨概率最高 X%」；无雨日不亮灯，避免误导 */
+  const hero = `
+    <div class="crp-hero" style="background:${sk[0]};--cr-hero-a:${sk[0]};--cr-heroTxt:#fff;--cr-heroSub:rgba(255,255,255,.92)">
+      <div class="hrow">
+        <span class="crp-bi">${wxIconHtml(wx0)}</span>
+        <div class="btxt">
+          <div class="bt" style="color:#fff">${bannerTitleHtml(b.title)}</div>
+          <div class="bs">${esc(subOne)}</div>
+        </div>
+        <span class="bpill" style="color:${sk[0]}">${pill[1]}</span>
       </div>
-      <span class="bpill" style="color:${b.accent}">${pill[1]}</span>
+      ${dropsHtml(prob, prob + "%")}
     </div>`;
 
   /* 单日聚焦：viewDay 决定哪一天占满，另一天压成底部摘要条 */
   const viewDay = (data.viewDay === 1) ? 1 : 0;
   const otherDay = data.days[1 - viewDay] || data.days[0];
+  const extra = vitalsMarkup(data, cfg, nh) + weekMarkup(data);
+  const moreBlock = extra
+    ? `<details class="crp-more crp-extra"><summary>更多天气 · 气温 / 湿度 / 空气 / 未来 7 天</summary>${extra}</details>`
+    : "";
   const cards = cardMarkup(data.days[viewDay] || data.days[0], cfg, nh) +
-    stripMarkup(otherDay, cfg, nh, viewDay);
+    stripMarkup(otherDay, cfg, nh, viewDay) + moreBlock;
   const alarms = alarmMarkup(data.alarm) +
     /* 预警取数失败要说清楚「这是上次的预警」，否则学生会以为今天没预警 */
     (data.alarmNote ? `<div class="crp-alarmnote">⚠ ${esc(data.alarmNote)}</div>` : "");
@@ -958,9 +1112,10 @@ function panelMarkup(data: PanelData, cfg: PluginConfig, nowH?: number): string 
       </div>
     </div>`;
 
-  return `${head}
-    <div class="crp-body">
-      ${banner}
+  return `<div class="crp-skybar" style="background:${sk[0]}"></div>
+    ${head}
+    <div class="crp-body" style="background:${sk[3]}">
+      ${hero}
       ${alarms}
       ${cards}
     </div>

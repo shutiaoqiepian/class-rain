@@ -190,7 +190,7 @@ const BUILTIN_SAMPLE = (function () {
   warn(barHtml.includes("cr-ico") && barHtml.includes("cr-title") && barHtml.includes("cr-time"),
     "浮动按钮含图标 / 级别词 / 时段 三个节点（设计快照）");
   const panelHtml = U.panelMarkup(data, CFG, nowH);
-  warn(panelHtml.includes("crp-banner"), "面板含横幅（设计快照）");
+  warn(panelHtml.includes("crp-hero"), "面板含 Hero 横幅（设计快照）");
   warn((panelHtml.match(/crp-card/g) || []).length >= 1, "面板含当日完整卡（设计快照）");
   warn(panelHtml.includes("crp-strip"), "面板含另一日摘要条（设计快照）");
   const colCount = (panelHtml.match(/class="crp-col"/g) || []).length;

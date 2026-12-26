@@ -115,7 +115,7 @@
 2246af1c339d875fcba954faac55a7d2  main.ts
 63e7ce91f000cad64a141f598726980e  tsconfig.json
 2e3e290991a4377ada3f318ec6300794  plugin.config.json
-9e477bbc6941f93646a453646afacc0b  selfcheck.js
+a57fb8c605eee85804d730f9883c764f  selfcheck.js
 866aee49258376686c21d8046edb5bdc  lib/alarm.ts
 1203b1f776afb5d1a338e07db6a277e3  lib/anno-sdk.d.ts
 e8e3e1867d85610736806cca95ecde85  lib/config.ts
@@ -123,11 +123,11 @@ e195a8f30610ea49f4d167170d56ef59  lib/core.ts
 d81bdc9e09deec4848e256666a1114b6  lib/net.ts
 166f10797eeac989231f0021e692dee1  lib/svgs.ts
 b05cf792db6ca825f6d9004d42bca1dd  lib/types.ts
-7da2c74f8096a313a484161f55134af7  lib/ui.ts
+8d53960a7e0ff73f5c73307a20539395  lib/ui.ts
 1e798e6af9f5ba686d482a4e6b017e55  lib/utf8.ts
 9a9658215ce65d23e105ddd00ec1a561  lib/weekly.ts
 96e51eb87dbe65b17d06f66d956a0a4f  lib/wording.ts
-cdac01db014dd50dbb5716c7ff507049  tools/audit-panel.js
+a7a00557e8e79d3bb04e2bde5b6452b0  tools/audit-panel.js
 f183bad4bb42e3c161214741eeeec618  tools/build.sh
 52e0fbc457fc81e64e239343d30e0b10  tools/lifecycle-tests.js
 b6f3a01686bf7925d6d6e317eda12bfd  tools/pack.sh
@@ -144,7 +144,7 @@ bce66a3440878f7f30b1d2625f933aa9  tools/verify_bundle.sh
 0a88e74f42e72ce6c3face6d9a2a0754  dist/lib/net.js
 9bf56e4bac8b2ecf373ffdb01e09d0ab  dist/lib/svgs.js
 8963201168a2449f79025884824955f2  dist/lib/types.js
-3a4c9eb59fc4e2ce03339e60022a061d  dist/lib/ui.js
+e4998422d94a06b7e1fd8eb8c9592a3c  dist/lib/ui.js
 5d32627b6bf6b3b4f2989d0483c038b7  dist/lib/utf8.js
 5cb4d728017f882ed4d8ad86eb237922  dist/lib/weekly.js
 f3b3647be79dc10ca93ae6bd44d6bab6  dist/lib/wording.js

@@ -352,7 +352,7 @@ const PROBE = String.raw`
 
   /* 关键结构缺失必须是 ERROR，不能静默降级成 PASS（M-3） */
   R.missing = [];
-  var REQUIRED_SELECTORS = ["#cr-panel", ".crp-body", ".crp-head", ".crp-title", ".crp-banner", ".crp-credit"];
+  var REQUIRED_SELECTORS = ["#cr-panel", ".crp-body", ".crp-head", ".crp-title", ".crp-hero", ".crp-credit"];
   for (var rq = 0; rq < REQUIRED_SELECTORS.length; rq++) {
     try { if (!document.querySelector(REQUIRED_SELECTORS[rq])) R.missing.push(REQUIRED_SELECTORS[rq]); }
     catch (e) { R.missing.push(REQUIRED_SELECTORS[rq] + "（查询抛错）"); }

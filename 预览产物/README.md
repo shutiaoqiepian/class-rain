@@ -14,7 +14,8 @@
 - 数据：`lib/net.js` 真实取数，`HTTPS直连` · 多模式融合 `ecmwf_ifs025,gfs_seamless`（页脚显示「ECMWF IFS + NOAA GFS」）
 - 气象预警：中国气象局公开接口本次返回 0 条，按真实内容渲染
 - 视口：768×1014 CSS 像素（真机实测，见 `docs/02`）；面板 85vw×85vh = 653×862
-- 截图：无头 Edge，`--force-device-scale-factor=2` → PNG 1536×2028（2 倍图，便于看清字号）
+- 截图：无头 Chrome，`--force-device-scale-factor=2` → PNG 1536×2028（2 倍图，便于看清字号）
+- 生成时间：2026-12-26 视觉大迭代后（天气 App 风格 Hero + 十颗雨点 + 折叠式更多天气 / 7 天）
 - 图标：`<i class="bi bi-xxx">`，由公告页自带的 bootstrap-icons 字体渲染；
   预览 HTML 脱离公告页，所以由 `tools/preview-panel.js` 用 `tools/preview-assets/` 里的同款字体补上
   （**仅为让预览图完整，不是插件的依赖**）
@@ -27,14 +28,14 @@ node tools/preview-panel.js            # 写 HTML 到 预览产物/（会真取�
 
 ```bash
 # 只重出图片（HTML 已生成）：--force-prefers-reduced-motion 关掉入场动画，截图才稳定
-msedge --headless=new --disable-gpu --hide-scrollbars --force-prefers-reduced-motion \
+google-chrome --headless=new --disable-gpu --no-sandbox --hide-scrollbars --force-prefers-reduced-motion \
        --window-size=768,1014 --force-device-scale-factor=2 --virtual-time-budget=4000 \
        --screenshot="预览产物/展开页-今日.png" "file:///<仓库绝对路径>/预览产物/展开页-今日.html"
 ```
 
 ## 排版审计（客观检查，不靠肉眼）
 
-`tools/audit-panel.js` 用无头 Edge 把这两份 HTML 量一遍，报出溢出、裁切、元素重叠、
+`tools/audit-panel.js` 用无头 Chrome（`--browser=/usr/bin/google-chrome`）把这两份 HTML 量一遍，报出溢出、裁切、元素重叠、
 对比度、行数与字号阶梯。每轮改版后都跑，退出码 1 = 有 FAIL：
 
 ```bash
