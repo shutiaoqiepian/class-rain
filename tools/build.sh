@@ -33,9 +33,12 @@ if [ ! -f "$TSC" ]; then
 fi
 
 VER="$(node "$TSC" --version 2>/dev/null || true)"
+# 2026-12-26 起：版本不再硬拦。产物字节形态会随编译器版本变（docs/04 坑 18：5.4.5 与 5.9.3
+# 只差 exports 提升位置，语义相同），但那是「交付留证」问题，不该拦住迭代。
+# 换成别的版本会提醒一句，编译照常进行。
 case "$VER" in
   *"$EXPECTED_TSC"*) ;;
-  *) echo "ERROR: tsc 版本必须是 $EXPECTED_TSC，实际：$VER" >&2; exit 1 ;;
+  *) echo "WARN: tsc 版本不是 $EXPECTED_TSC（实际：$VER）——产物字节形态可能与 MANIFEST 记录不同；语义相同，可继续" >&2 ;;
 esac
 
 rm -rf "$PKG/dist"

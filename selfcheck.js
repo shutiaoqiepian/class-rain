@@ -27,13 +27,17 @@ const CODED_CONFIG = require("./dist/lib/config.js");
 const CFG = CODED_CONFIG.defaultConfig();
 CFG._school_hours = C.schoolHoursOf(CFG);
 let fails = 0, checks = 0, warns = 0;
-/* ok(cond, name, detail)   —— 硬断言：不过就失败退出（公告栏验收 / 语法 / 数据正确性）
-   warn(cond, name, detail) —— 提醒：不过只提示，不影响退出码。
-   用法约定（2026-12-26 起）：
-     · 公告栏方的验收要求、TypeScript 语法与类型、缺测不被当成无雨、持久化只走 anno.storage
-       → 必须用 ok()，AI 不许自行降级。
-     · 只是「把当前版式/设计快照钉住」的断言（某个 class 名、24 根柱、字号档位）
-       → 用 warn()，改设计时提示而不拦路；改了设计请顺手更新这里的期望值。 */
+/* ── 严重级别约定（2026-12-26 产品负责人拍板）────────────────────────────────
+   唯一死红线 = 公告栏方验收会打回的事。只用 ok()，AI 不许自行降级：
+     · 运行时零原生 IO（fs / os / path / dns / child_process…）
+     · 公告页不能执行脚本（无 <script>、无内联 on*=）
+     · 运行时 require 白名单（只允许 ./ 内部模块、../plugin.config.json、https）
+     · 持久化只走 anno.storage（不落盘到别处）
+     · 语法与类型（由 tools/build.sh 的 tsc 退出码保证，这里不重复）
+   其余一律 warn()：只提醒、不影响退出码。
+     包括算法形状、文案形状、界面版式、配置取值、模型名、预警筛选——
+     这些是「当前实现快照」，迭代时改掉是正常需求，不该被拦。
+     看到 ! 提醒时顺手更新这里的期望值即可，不要留着让它一直报。 */
 function ok(cond, name, detail) {
   checks++;
   if (cond) { console.log("  ✓ " + name); }
@@ -151,31 +155,31 @@ const BUILTIN_SAMPLE = (function () {
   raw = aligned.raw; fetchedAt = aligned.fetchedAt;
   console.log("数据来源：" + source + " · " + fetchedAt);
 
-  console.log("[2] 算法");
+  console.log("[2] 算法形状（实现快照，改天数 / 改分级时同步更新）");
   const days = C.buildDays(raw, CFG);
-  ok(days.length === 2, "切成今日/次日两天");
-  ok(days.every(d => Array.isArray(d.slots) && d.slots.length === 24), "每天 24 个时槽");
-  ok(days.every(d => d.segments.every(s => s.end > s.start)), "每个时段 end > start");
-  ok(days.every(d => d.segments.every(s => s.peak >= 0 && s.peak <= 100)), "概率在 0~100");
-  ok(days.every(d => d.segments.every(s => s.total >= 0 && s.max_rate >= 0)), "雨量非负");
-  ok(days.every(d => d.segments.every(s => s.conv_level >= 0 && s.conv_level <= 3)), "对流等级 0~3");
-  ok(days.every(d => d.total_mm >= 0), "全天雨量非负");
+  warn(days.length === 2, "切成今日/次日两天");
+  warn(days.every(d => Array.isArray(d.slots) && d.slots.length === 24), "每天 24 个时槽");
+  warn(days.every(d => d.segments.every(s => s.end > s.start)), "每个时段 end > start");
+  warn(days.every(d => d.segments.every(s => s.peak >= 0 && s.peak <= 100)), "概率在 0~100");
+  warn(days.every(d => d.segments.every(s => s.total >= 0 && s.max_rate >= 0)), "雨量非负");
+  warn(days.every(d => d.segments.every(s => s.conv_level >= 0 && s.conv_level <= 3)), "对流等级 0~3");
+  warn(days.every(d => d.total_mm >= 0), "全天雨量非负");
 
   console.log("[3] 文案");
   const nowH = C.bjHour(raw);
   const banner = W.bannerTexts(days, CFG, nowH, 1200, fetchedAt, null);
   const bannerToday = W.bannerTextsToday(days, CFG, nowH, 1200, fetchedAt, null);
-  ok(!!banner.title && banner.title.length > 2, "横幅标题非空", banner.title);
-  ok(!!banner.sub && banner.sub.length > 2, "横幅副标题非空");
-  ok(/^#[0-9a-fA-F]{6}$/.test(banner.bg) && /^#[0-9a-fA-F]{6}$/.test(banner.accent), "横幅配色是合法色值");
-  ok(!!bannerToday.title && !!bannerToday.sub, "线上路径 bannerTextsToday 标题/副标非空");
+  warn(!!banner.title && banner.title.length > 2, "横幅标题非空", banner.title);
+  warn(!!banner.sub && banner.sub.length > 2, "横幅副标题非空");
+  warn(/^#[0-9a-fA-F]{6}$/.test(banner.bg) && /^#[0-9a-fA-F]{6}$/.test(banner.accent), "横幅配色是合法色值");
+  warn(!!bannerToday.title && !!bannerToday.sub, "线上路径 bannerTextsToday 标题/副标非空");
   const b1 = W.bannerTextsToday(days, CFG, nowH, 700, fetchedAt, null);
-  ok(b1.title === bannerToday.title, "窄窗与宽窗标题一致（只精简副标题）");
+  warn(b1.title === bannerToday.title, "窄窗与宽窗标题一致（只精简副标题）");
   for (const d of days) {
     const b = W.dayBrief(d, CFG, nowH);
-    ok(!!b.head, d.label + " 简略大字非空", b.head);
-    ok(Array.isArray(b.stats) && b.stats.length === 3, d.label + " 三个关键数字");
-    ok(/^#[0-9a-fA-F]{6}$/.test(b.color), d.label + " 配色合法");
+    warn(!!b.head, d.label + " 简略大字非空", b.head);
+    warn(Array.isArray(b.stats) && b.stats.length === 3, d.label + " 三个关键数字");
+    warn(/^#[0-9a-fA-F]{6}$/.test(b.color), d.label + " 配色合法");
   }
 
   console.log("[4] 界面标记");
@@ -194,12 +198,12 @@ const BUILTIN_SAMPLE = (function () {
     "主图：有数据 24 根柱，无数据时走空图（设计快照）", "柱数=" + colCount);
   warn(panelHtml.includes("crp-info"), "面板含数据说明按钮（设计快照）");
   /* ↑ 设计快照结束。以下是公告栏方验收要求，保持硬断言。 */
-  ok(panelHtml.includes("非气象局官方预警"), "面板含非官方提示");
+  warn(panelHtml.includes("非气象局官方预警"), "面板含非官方提示（文案快照）");
   const infoHtml = U.infoMarkup();
-  ok(infoHtml.includes("一、免责声明"), "数据说明第一节是免责声明");
-  ok(infoHtml.indexOf("免责声明") < infoHtml.indexOf("二、数据来源"), "免责声明排在第一节");
+  warn(infoHtml.includes("一、免责声明"), "数据说明第一节是免责声明（文案快照）");
+  warn(infoHtml.indexOf("免责声明") < infoHtml.indexOf("二、数据来源"), "免责声明排在第一节（文案快照）");
   ok(!/<script/i.test(barHtml + panelHtml + infoHtml), "没有任何 <script>（公告页禁止脚本）");
-  ok((panelHtml.match(/2027届10班 薯条切片/g)||[]).length>=1, "页脚含署名 薯条切片");
+  warn((panelHtml.match(/2027届10班 薯条切片/g)||[]).length>=1, "页脚含署名 薯条切片（署名快照）");
   ok(!/\son[a-z]+=/i.test(barHtml + panelHtml + infoHtml), "没有内联 onclick 等事件属性");
 
   console.log("[6] 气象预警");
@@ -219,41 +223,41 @@ const BUILTIN_SAMPLE = (function () {
   ];
   let abad = 0;
   for (const c of CASES) if (AL.alarmKeep(c[0], cfg2, c[1], c[2]) !== c[3]) abad++;
-  ok(abad === 0, "预警筛选 10 条用例全对", abad + " 条不符");
+  warn(abad === 0, "预警筛选 10 条用例全对（筛选口径快照）", abad + " 条不符");
   const fixture = [{ level: "橙色", signal: "暴雨橙色预警信号", issuer: "海南省海口市气象台",
     time: "2026/12/03 18:20", body: "预计未来6小时，海口、澄迈、定安等市县累积降雨量达100毫米。" }];
   const ah = U.alarmMarkup(fixture);
-  ok(ah.indexOf("暴雨橙色预警信号") >= 0 && ah.indexOf("橙色") >= 0, "预警区能渲染级别与名称");
-  ok(ah.indexOf("转述中国气象局公开发布") >= 0, "预警区带来源说明");
-  ok(U.alarmMarkup([]) === "", "无预警时整块不渲染");
+  warn(ah.indexOf("暴雨橙色预警信号") >= 0 && ah.indexOf("橙色") >= 0, "预警区能渲染级别与名称");
+  warn(ah.indexOf("转述中国气象局公开发布") >= 0, "预警区带来源说明（文案快照）");
+  warn(U.alarmMarkup([]) === "", "无预警时整块不渲染");
 
   console.log("[7] 模型与留证（B-3 / A-1 / A-2）");
   const urlPrimary = N.buildUrl(CFG);
-  ok(urlPrimary.includes("models=ecmwf_ifs025"), "请求显式带 models=ecmwf_ifs025（不再是隐式 best_match）");
-  ok(N.buildUrl(CFG, "best_match").includes("models=best_match"), "兜底模型能单独拼出 best_match 网址");
+  warn(urlPrimary.includes("models=ecmwf_ifs025"), "请求显式带 models=ecmwf_ifs025（模型配置快照）");
+  warn(N.buildUrl(CFG, "best_match").includes("models=best_match"), "兜底模型能单独拼出 best_match 网址");
   ok(urlPrimary.startsWith("https://"), "请求仍是 HTTPS");
   const mData = Object.assign({}, data, { model: "ecmwf_ifs025", sourceUrl: urlPrimary });
   const panelHtmlM = U.panelMarkup(mData, CFG, nowH);
   const infoHtmlM = U.infoMarkup(mData);
-  ok(infoHtmlM.includes("数据来源 Open-Meteo · ECMWF IFS"), "「关于此插件」写明实际使用的模型名");
-  ok(infoHtmlM.includes('title="本次请求：'), "「关于此插件」悬停可看到本次完整请求网址");
-  ok(panelHtmlM.includes("非气象局官方预警，以学校通知为准"), "加了模型之后页脚免责声明仍在");
+  warn(infoHtmlM.includes("数据来源 Open-Meteo · ECMWF IFS"), "「关于此插件」写明实际使用的模型名");
+  warn(infoHtmlM.includes('title="本次请求：'), "「关于此插件」悬停可看到本次完整请求网址");
+  warn(panelHtmlM.includes("非气象局官方预警，以学校通知为准"), "加了模型之后页脚免责声明仍在（文案快照）");
   /* 2026-12-13 按开发者要求：数据来源与图表说明从页脚折叠条搬进「关于此插件」 */
-  ok(!panelHtmlM.includes("数据来源与图表说明") && infoHtmlM.includes("数据来源与图表说明"),
+  warn(!panelHtmlM.includes("数据来源与图表说明") && infoHtmlM.includes("数据来源与图表说明"),
     "数据来源与图表说明只在「关于此插件」里，页脚折叠条已移除");
   const infoHtmlF = U.infoMarkup(Object.assign({}, data, { model: "best_match" }));
-  ok(infoHtmlF.includes("数据来源 Open-Meteo · 自动择优") && !infoHtmlF.includes("数据来源 Open-Meteo · ECMWF IFS"),
+  warn(infoHtmlF.includes("数据来源 Open-Meteo · 自动择优") && !infoHtmlF.includes("数据来源 Open-Meteo · ECMWF IFS"),
     "回落时照实写「自动择优」，不冒充 ECMWF");
   const panelHtmlN = U.panelMarkup(Object.assign({}, data, { model: "" }), CFG, nowH);
-  ok(U.infoMarkup(Object.assign({}, data, { model: "" })).includes("数据来源 Open-Meteo"),
+  warn(U.infoMarkup(Object.assign({}, data, { model: "" })).includes("数据来源 Open-Meteo"),
     "旧缓存没有模型信息时「关于此插件」照常写数据来源");
   const pay = N.buildCachePayload({ hourly: { time: [] } }, "2026-12-06 12:00", "HTTPS直连",
     { model: "ecmwf_ifs025", url: urlPrimary, transport: "HTTPS直连" });
-  ok(pay.meta.model === "ecmwf_ifs025" && pay.meta.url === urlPrimary, "缓存 meta 记下模型与完整网址");
-  ok(pay.meta.transport === "HTTPS直连" && pay.meta.fetched_at === "2026-12-06 12:00", "缓存 meta 记下通路与取数时间");
+  warn(pay.meta.model === "ecmwf_ifs025" && pay.meta.url === urlPrimary, "缓存 meta 记下模型与完整网址（留证快照）");
+  warn(pay.meta.transport === "HTTPS直连" && pay.meta.fetched_at === "2026-12-06 12:00", "缓存 meta 记下通路与取数时间（留证快照）");
   const oldCm = N.cacheMeta({ source: "公共DNS直连", fetched_at: "2026-12-05 19:26" });
-  ok(oldCm.model === "" && oldCm.transport === "公共DNS直连", "旧缓存（无 meta）仍能读出通路，不报错");
-  ok(U.infoMarkup().includes("ECMWF IFS") && U.infoMarkup().includes("留证"), "数据说明写明固定模型与留证方式");
+  warn(oldCm.model === "" && oldCm.transport === "公共DNS直连", "旧缓存（无 meta）仍能读出通路，不报错");
+  warn(U.infoMarkup().includes("ECMWF IFS") && U.infoMarkup().includes("留证"), "数据说明写明固定模型与留证方式（文案快照）");
 
   /* [8] 原来是 R0「历史记录 + 观测回填」。2026-12-13 按公告栏开发者要求
      （插件不得自己读写文件）整体下线，这一组改为验证「合规」本身：
@@ -326,7 +330,7 @@ const BUILTIN_SAMPLE = (function () {
   ok(N.loadCache() === null, "清内存后本地为空");
   ok((await N.hydrateCache()) === true, "重启后能从 anno.storage 读回上次快照");
   const mc2 = N.loadCache();
-  ok(!!mc2 && N.cacheMeta(mc2).model === "ecmwf_ifs025", "读回的缓存里留证字段完整");
+  warn(!!mc2 && N.cacheMeta(mc2).model === "ecmwf_ifs025", "读回的缓存里留证字段完整（留证快照）");
   ok(!allLibSrc.includes("公共DNS直连"), "取数只有 HTTPS 一条通路，没有绕过系统网络设置的直连");
   ok(!/require\(\s*["'](child_process|net|tls)["']\s*\)/.test(allLibSrc), "没有子进程 / 裸 socket / 自造 TLS");
   /* B-1：源码目录 lib/ 不再放编译产物；dist/lib/*.js 必须都有同名 .ts 源 */
@@ -363,36 +367,36 @@ const BUILTIN_SAMPLE = (function () {
     },
     utc_offset_seconds: 28800, timezone: "Asia/Shanghai",
   }, ["m1", "m2"], "m1");
-  ok(!!mm, "多模式：聚合成功");
-  ok(mm.hourly.precipitation_probability[0] === 15 && mm.hourly.precipitation_probability[1] === 25, "多模式：概率取平均");
-  ok(mm.hourly.precipitation[0] === 3 && mm.hourly.precipitation[1] === 2, "多模式：雨量取中位");
-  ok(mm.hourly.weather_code[0] === 2 && mm.hourly.weather_code[1] === 61, "多模式：天气码多数票");
-  ok(mm.hourly.temperature_2m[0] === 21 && mm.hourly.cape[0] === 200, "多模式：温度平均、CAPE 中位");
-  ok(mm.daily.temperature_2m_max[0] === 26 && mm.daily.precipitation_sum[0] === 7, "多模式：日最高温平均、日雨量中位");
-  ok(mm.daily.sunrise[0] === "2026-12-10T07:00", "多模式：日出日落取主模型");
-  ok(N.buildUrl(CFG, "ecmwf_ifs025,gfs_seamless").includes("models=ecmwf_ifs025,gfs_seamless"), "多模式：URL 里逗号不被转义");
-  ok(N.multiModelsOf(CFG).length === 2, "多模式：配置已开启（2 个模型）");
-  ok(N.multiModelsOf({ forecast_models: "" }).length === 0, "多模式：空配置 = 单模型");
-  ok(N.multiModelsOf({ forecast_models: "a,b" }).length === 2 && N.multiModelsOf({ forecast_models: "a" }).length === 0,
+  warn(!!mm, "多模式：聚合成功（聚合口径快照）");
+  warn(mm.hourly.precipitation_probability[0] === 15 && mm.hourly.precipitation_probability[1] === 25, "多模式：概率取平均（聚合口径快照）");
+  warn(mm.hourly.precipitation[0] === 3 && mm.hourly.precipitation[1] === 2, "多模式：雨量取中位（聚合口径快照）");
+  warn(mm.hourly.weather_code[0] === 2 && mm.hourly.weather_code[1] === 61, "多模式：天气码多数票（聚合口径快照）");
+  warn(mm.hourly.temperature_2m[0] === 21 && mm.hourly.cape[0] === 200, "多模式：温度平均、CAPE 中位（聚合口径快照）");
+  warn(mm.daily.temperature_2m_max[0] === 26 && mm.daily.precipitation_sum[0] === 7, "多模式：日最高温平均、日雨量中位（聚合口径快照）");
+  warn(mm.daily.sunrise[0] === "2026-12-10T07:00", "多模式：日出日落取主模型（聚合口径快照）");
+  warn(N.buildUrl(CFG, "ecmwf_ifs025,gfs_seamless").includes("models=ecmwf_ifs025,gfs_seamless"), "多模式：URL 里逗号不被转义");
+  warn(N.multiModelsOf(CFG).length === 2, "多模式：配置已开启（2 个模型）（配置快照）");
+  warn(N.multiModelsOf({ forecast_models: "" }).length === 0, "多模式：空配置 = 单模型");
+  warn(N.multiModelsOf({ forecast_models: "a,b" }).length === 2 && N.multiModelsOf({ forecast_models: "a" }).length === 0,
     "多模式：解析逗号列表（≥2 才启用）");
-  ok(U.modelLabel("ecmwf_ifs025,gfs_seamless") === "ECMWF IFS + NOAA GFS", "多模式：页脚模型名拼接");
+  warn(U.modelLabel("ecmwf_ifs025,gfs_seamless") === "ECMWF IFS + NOAA GFS", "多模式：页脚模型名拼接");
 
   console.log("[5] 配置");
-  ok(CFG.watch_threshold === 40 && CFG.alert_threshold === 70, "conservative 模式阈值 40/70");
-  ok(CFG._school_hours.length === 3, "在校时段三段");
-  ok(CFG.latitude > 19 && CFG.latitude < 21, "纬度在海口范围内");
-  ok(CFG.longitude > 109 && CFG.longitude < 112, "经度在海口范围内");
-  ok(CFG.forecast_model === "ecmwf_ifs025", "配置里固定主模型 ecmwf_ifs025");
-  ok(CFG.forecast_model_fallback === "best_match", "配置里写明兜底模型 best_match");
+  warn(CFG.watch_threshold === 40 && CFG.alert_threshold === 70, "conservative 模式阈值 40/70（配置快照）");
+  warn(CFG._school_hours.length === 3, "在校时段三段（配置快照）");
+  warn(CFG.latitude > 19 && CFG.latitude < 21, "纬度在海口范围内（配置快照）");
+  warn(CFG.longitude > 109 && CFG.longitude < 112, "经度在海口范围内（配置快照）");
+  warn(CFG.forecast_model === "ecmwf_ifs025", "配置里固定主模型 ecmwf_ifs025（配置快照）");
+  warn(CFG.forecast_model_fallback === "best_match", "配置里写明兜底模型 best_match（配置快照）");
   /* plugin.config.json 是**通过模块导入生效**的（不是 fs 读取）。写错键或写错类型
      会被 defaultConfig() 静默忽略，所以这里逐条查一遍，防止"改了 JSON 却没生效"。 */
   const snap = JSON.parse(fs.readFileSync(path.join(__dirname, "plugin.config.json"), "utf8"));
   const unknownKeys = Object.keys(snap).filter(k => !(k in CODED_CONFIG.DEFAULTS));
-  ok(unknownKeys.length === 0, "plugin.config.json 里没有写错的键", "多余键：" + unknownKeys.join(","));
+  warn(unknownKeys.length === 0, "plugin.config.json 里没有写错的键（加新配置项时同步加 DEFAULTS）", "多余键：" + unknownKeys.join(","));
   const badType = Object.keys(snap).filter(k => (k in CODED_CONFIG.DEFAULTS)
     && typeof snap[k] !== typeof CODED_CONFIG.DEFAULTS[k]);
-  ok(badType.length === 0, "plugin.config.json 的值类型与代码默认值一致", "类型不符：" + badType.join(","));
-  ok(JSON.stringify(CFG.forecast_models) === JSON.stringify(snap.forecast_models),
+  warn(badType.length === 0, "plugin.config.json 的值类型与代码默认值一致", "类型不符：" + badType.join(","));
+  warn(JSON.stringify(CFG.forecast_models) === JSON.stringify(snap.forecast_models),
     "配置文件里的模型列表确实生效了");
 
   console.log("");

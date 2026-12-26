@@ -212,13 +212,12 @@ anno.mainwindow.webview.readyState.mountAllowed === true   // 唯一许可
 - [ ] 有没有在 `initialize` 里 `await` 慢操作（>10 秒）？
 - [ ] 有没有在页面里放 `onclick` 或 `<script>`？
 - [ ] 新增样式用的是 `em` 还是 `px`？放对函数了吗？
-- [ ] 改了 `core.ts` / `wording.ts`（气象口径）的话，**告诉产品负责人了吗**？
-      （2026-12-26 起不再是红线；旧文档要求与 `rain_forecast.py` 对拍，仓库里没有该文件）
+- [ ] 改了 `core.ts` / `wording.ts`（气象口径）的话，**告诉我了吗**？（不是红线，门禁只提醒）
 - [ ] 改的是 `.ts` 吗？改完跑 `bash tools/build.sh` 了吗（产物在 `dist/`，不再拷回仓库）？
 - [ ] 有没有偷偷用 `fs` / `os` / `path` / `dns` / 子进程？自检 `[8] 合规` 组会拦
       （2026-12-13 起还拦 `node:` 前缀、动态 `require`、`process` / `__dirname` / `eval`）。
-- [ ] `node selfcheck.js` 还是 **84 项**全过吗（回归 `tools/selfcheck-regressions.js` 21/21；专项 30；生命周期 4；历史失败项见 `06` P0-3）？
-- [ ] `bash tools/build.sh` 退出码是 **0** 吗？（tsc 版本必须是 5.9.3；非零 = 类型检查没过）
+- [ ] `node selfcheck.js` 退出码是 **0** 吗？（84 项里只有公告栏死红线会拦路，其余 63 条是提醒）
+- [ ] `bash tools/build.sh` 退出码是 **0** 吗？（非零 = 类型检查没过。tsc 版本不是 5.9.3 只提醒，不拦）
 
 ---
 

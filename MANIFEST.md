@@ -115,7 +115,7 @@
 33520d5a0bc355abf76041d564391437  main.ts
 63e7ce91f000cad64a141f598726980e  tsconfig.json
 618d520bfea33d8155ab240b1d20098a  plugin.config.json
-89748c85f8fa83bec1e2f2542ec0b923  selfcheck.js
+9e477bbc6941f93646a453646afacc0b  selfcheck.js
 866aee49258376686c21d8046edb5bdc  lib/alarm.ts
 1203b1f776afb5d1a338e07db6a277e3  lib/anno-sdk.d.ts
 30c6386dbe0db8e0abd0c4465a462898  lib/config.ts
@@ -127,14 +127,14 @@ b5a009ee0dde7ed85377db25613ca809  lib/types.ts
 1e798e6af9f5ba686d482a4e6b017e55  lib/utf8.ts
 96e51eb87dbe65b17d06f66d956a0a4f  lib/wording.ts
 cdac01db014dd50dbb5716c7ff507049  tools/audit-panel.js
-ab9f2e9a32526fac35cafcb204a6b843  tools/build.sh
+f183bad4bb42e3c161214741eeeec618  tools/build.sh
 52e0fbc457fc81e64e239343d30e0b10  tools/lifecycle-tests.js
 b6f3a01686bf7925d6d6e317eda12bfd  tools/pack.sh
 089c74016bf982164b5f8a91e71faf43  tools/preview-panel.js
 b47cb8768dfda62be006106046f51ba7  tools/review-tests.js
 acd333bd1e8d4239fd3260996c5e260b  tools/selfcheck-regressions.js
 b15ec8c1887d8cc94a1e990fa4f8ebd8  tools/update-manifest-md5.js
-83e1721908478d515f1a0c8f720d84de  tools/verify_bundle.sh
+63b0202525eb7b252c92e9050856d963  tools/verify_bundle.sh
 ce45066e36bfeed94e2adb9111b998d6  dist/main.js
 80c91c675f9deefb18aa23f0e6b28960  dist/lib/alarm.js
 872ccfc99bfb251f7a5c9c8391d8e0a2  dist/lib/config.js
