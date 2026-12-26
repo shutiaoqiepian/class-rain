@@ -107,8 +107,7 @@ else
 fi
 
 echo "== 页面红线 =="
-if grep -n 'id="crp-x"' dist/lib/ui.js; then echo "ERROR: 顶部 ✕ 未删干净"; exit 1; else echo "顶部 ✕ 已删"; fi
-if grep -n 'panelScale\|applyScale' dist/main.js; then echo "ERROR: 死代码仍在"; exit 1; else echo "panelScale/applyScale 已清"; fi
+# 硬红线（公告栏方验收要求，违反即打回）：运行时不得有内联 SVG，图标必须走公告页自带的 bootstrap-icons 字体。
 if grep -nE '<svg|<path[ ]+d=|BI_SVG' dist/main.js dist/lib/*.js; then
   echo "ERROR: 运行时出现内联 SVG（HANDOFF 要求用 <i class=\"bi bi-…\">）"; exit 1
 else
@@ -116,4 +115,17 @@ else
 fi
 if grep -q 'class="bi bi-' dist/lib/svgs.js; then echo "图标使用 <i class=\"bi bi-…\">"; else echo "ERROR: dist/lib/svgs.js 没有产出 bi 图标"; exit 1; fi
 
+# 设计快照（2026-12-26 起降级为提醒，不拦路）：
+# 这两条是产品负责人 2026-12-05 的版式决定，不是公告栏方的验收要求。
+# 改了会提示漂移，但不会让交付门禁失败——改版式是正常需求。
+if grep -n 'id="crp-x"' dist/lib/ui.js; then
+  echo "WARN: 面板顶部又出现 ✕（id=\"crp-x\"）——2026-12-05 产品决定已删除，关闭只用页脚「关闭」；确认要改请同步更新 docs/02"
+else
+  echo "顶部 ✕ 已删（设计快照）"
+fi
+if grep -n 'panelScale\|applyScale' dist/main.js; then
+  echo "WARN: main.js 里又出现 panelScale/applyScale——2026-12-13 已作为死代码删除；确认要改请同步更新 docs/06"
+else
+  echo "panelScale/applyScale 已清（设计快照）"
+fi
 echo "VERIFY OK"

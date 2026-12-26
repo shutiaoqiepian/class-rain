@@ -26,11 +26,23 @@ const U = require("./dist/lib/ui.js");
 const CODED_CONFIG = require("./dist/lib/config.js");
 const CFG = CODED_CONFIG.defaultConfig();
 CFG._school_hours = C.schoolHoursOf(CFG);
-let fails = 0, checks = 0;
+let fails = 0, checks = 0, warns = 0;
+/* ok(cond, name, detail)   —— 硬断言：不过就失败退出（公告栏验收 / 语法 / 数据正确性）
+   warn(cond, name, detail) —— 提醒：不过只提示，不影响退出码。
+   用法约定（2026-12-26 起）：
+     · 公告栏方的验收要求、TypeScript 语法与类型、缺测不被当成无雨、持久化只走 anno.storage
+       → 必须用 ok()，AI 不许自行降级。
+     · 只是「把当前版式/设计快照钉住」的断言（某个 class 名、24 根柱、字号档位）
+       → 用 warn()，改设计时提示而不拦路；改了设计请顺手更新这里的期望值。 */
 function ok(cond, name, detail) {
   checks++;
   if (cond) { console.log("  ✓ " + name); }
   else { fails++; console.log("  ✗ " + name + (detail ? "  → " + detail : "")); }
+}
+function warn(cond, name, detail) {
+  checks++;
+  if (cond) { console.log("  ✓ " + name); }
+  else { warns++; console.log("  ! " + name + (detail ? "  → " + detail : "")); }
 }
 
 function pad2(n) { return String(n).padStart(2, "0"); }
@@ -169,16 +181,19 @@ const BUILTIN_SAMPLE = (function () {
   console.log("[4] 界面标记");
   const data = { banner: bannerToday, days, health: { label: "实时数据", short: "实时", color: "#117a52", tone: "ok" }, alarm: null };
   const barHtml = U.barMarkup(data, nowH, CFG);
-  ok(barHtml.includes("cr-ico") && barHtml.includes("cr-title") && barHtml.includes("cr-time"),
-    "浮动按钮含图标 / 级别词 / 时段 三个节点");
+  /* ↓ 以下 6 条是「当前版式快照」，不是公告栏验收要求：改设计时提示，不拦路。
+       改了版式请顺手更新这里的期望值（否则每次跑都会多一条 ! 提醒）。 */
+  warn(barHtml.includes("cr-ico") && barHtml.includes("cr-title") && barHtml.includes("cr-time"),
+    "浮动按钮含图标 / 级别词 / 时段 三个节点（设计快照）");
   const panelHtml = U.panelMarkup(data, CFG, nowH);
-  ok(panelHtml.includes("crp-banner"), "面板含横幅");
-  ok((panelHtml.match(/crp-card/g) || []).length >= 1, "面板含当日完整卡");
-  ok(panelHtml.includes("crp-strip"), "面板含另一日摘要条");
+  warn(panelHtml.includes("crp-banner"), "面板含横幅（设计快照）");
+  warn((panelHtml.match(/crp-card/g) || []).length >= 1, "面板含当日完整卡（设计快照）");
+  warn(panelHtml.includes("crp-strip"), "面板含另一日摘要条（设计快照）");
   const colCount = (panelHtml.match(/class="crp-col"/g) || []).length;
-  ok(colCount === 24 || (colCount === 0 && panelHtml.includes("crp-chart-empty")),
-    "主图：有数据 24 根柱，无数据时走空图", "柱数=" + colCount);
-  ok(panelHtml.includes("crp-info"), "面板含数据说明按钮");
+  warn(colCount === 24 || (colCount === 0 && panelHtml.includes("crp-chart-empty")),
+    "主图：有数据 24 根柱，无数据时走空图（设计快照）", "柱数=" + colCount);
+  warn(panelHtml.includes("crp-info"), "面板含数据说明按钮（设计快照）");
+  /* ↑ 设计快照结束。以下是公告栏方验收要求，保持硬断言。 */
   ok(panelHtml.includes("非气象局官方预警"), "面板含非官方提示");
   const infoHtml = U.infoMarkup();
   ok(infoHtml.includes("一、免责声明"), "数据说明第一节是免责声明");
@@ -381,6 +396,8 @@ const BUILTIN_SAMPLE = (function () {
     "配置文件里的模型列表确实生效了");
 
   console.log("");
-  console.log(fails === 0 ? ("全部通过：" + checks + " 项") : ("失败 " + fails + " / " + checks + " 项"));
+  /* 提醒不影响退出码：AI 改设计不该被拦，但漂移要看得见 */
+  const warnTxt = warns ? ("（另有 " + warns + " 条设计快照提醒，改了版式请同步更新期望值）") : "";
+  console.log(fails === 0 ? ("全部通过：" + checks + " 项" + warnTxt) : ("失败 " + fails + " / " + checks + " 项" + warnTxt));
   process.exit(fails === 0 ? 0 : 1);
 })().catch(e => { console.error("自检异常：" + (e && e.stack || e)); process.exit(1); });

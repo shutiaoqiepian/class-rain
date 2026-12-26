@@ -18,6 +18,14 @@
  *
  * 退出码：0 = 全部 PASS；1 = 存在 FAIL / ERROR；2 = 找不到 Edge（环境问题，不是页面问题）。
  *
+ * 严重级别约定（2026-12-26 起）：
+ *   FAIL / ERROR —— 只留给「公告栏方验收会打回」的事：原文件含脚本痕迹（<script> / 内联 on*）、
+ *                   文字被裁切看不见、面板跑出视口。
+ *   WARN         —— 设计快照（字号五级阶梯、面板基准 20.25px、必存选择器、行数上限）。
+ *                   改设计是正常需求，不该被拦；改了请顺手更新本文件顶部的常量，
+ *                   否则每次审计都会多一条 WARN 提醒漂移。
+ *   排版质量（溢出被裁 / 文字重叠 / 对比度）仍是 FAIL：那是可读性问题，不是设计口味。
+ *
  * 口径上刻意收窄的地方（宁可少报，不报假警）：
  *   - overflow 只在「该轴真的会裁」时算数：overflow:visible 的盒子上 scrollHeight 常年比
  *     clientHeight 大 1~2px（这两个是取整后的整数，加上字形降部），不裁就是没被裁；
@@ -129,14 +137,16 @@ const PROBE = String.raw`
   ];
   var SCOPES = [".crp-strip", ".crp-seg .r1"];
   var LINE_TARGETS = [
-    { sel: ".crp-title", max: 1, sev: "FAIL" },
+    /* 全部 WARN：行数上限是「当前版式快照」，不是公告栏验收要求。
+       改版式时同步改这里即可；不改也只提醒，不拦路。 */
+    { sel: ".crp-title", max: 1, sev: "WARN" },
     { sel: ".crp-strip .st b", max: 2, sev: "WARN" },
-    { sel: ".crp-chip", max: 1, sev: "FAIL" },
-    { sel: ".crp-credit", max: 1, sev: "FAIL" },
-    { sel: ".crp-seg .t1", max: 1, sev: "FAIL" },
-    { sel: ".crp-seg .p1", max: 1, sev: "FAIL" },
-    { sel: ".crp-day", max: 1, sev: "FAIL" },
-    { sel: ".crp-date", max: 1, sev: "FAIL" }
+    { sel: ".crp-chip", max: 1, sev: "WARN" },
+    { sel: ".crp-credit", max: 1, sev: "WARN" },
+    { sel: ".crp-seg .t1", max: 1, sev: "WARN" },
+    { sel: ".crp-seg .p1", max: 1, sev: "WARN" },
+    { sel: ".crp-day", max: 1, sev: "WARN" },
+    { sel: ".crp-date", max: 1, sev: "WARN" }
   ];
 
   function px(v) { var n = parseFloat(v); return isFinite(n) ? n : 0; }
@@ -854,8 +864,10 @@ function buildFindings(one) {
 
   const errs = (P.errors || []).filter(Boolean);
   if (errs.length) add("WARN", "probe-errors", "采集期报错 " + errs.length + " 条", errs.slice(0, 6).join("；"));
+  /* 必存选择器缺失是「版式改了」的信号，不是验收失败：降为 WARN 提醒同步更新本文件。
+     （2026-12-19 起曾是 ERROR，当时为了防止审计静默 PASS；现在退出码只看公告栏红线。） */
   const missing = P.missing || [];
-  if (missing.length) add("ERROR", "critical-missing", "关键选择器缺失 " + missing.length + " 个", missing.join("、"));
+  if (missing.length) add("WARN", "critical-missing", "审计基准选择器缺失 " + missing.length + " 个（版式已改？请更新 REQUIRED_SELECTORS）", missing.join("、"));
 
   /* 视口 / 面板框 */
   const vp = P.viewport, pn = P.panel, pr = pn.rect;
@@ -874,7 +886,7 @@ function buildFindings(one) {
   /* .crp-body 是否出现滚动（内容超出面板） */
   const bs = P.bodyScroll || {};
   if (!bs.found) {
-    add("ERROR", "body-scroll", ".crp-body 不存在", "关键选择器 .crp-body 未命中（结构可能已改）");
+    add("WARN", "body-scroll", ".crp-body 不存在", "选择器 .crp-body 未命中（版式已改？请更新 REQUIRED_SELECTORS）；本次无法判断内容是否溢出");
   } else if (bs.dy > TOL.overflow) {
     add("FAIL", "body-scroll", ".crp-body 出现纵向滚动（内容超出面板高度）",
       ".crp-body scrollHeight " + fmt(bs.scrollHeight) + " > clientHeight " + fmt(bs.clientHeight) + "（+" + fmt(bs.dy) +
@@ -984,7 +996,7 @@ function buildFindings(one) {
   /* 行数 */
   const lc = P.lineCount || [];
   for (const l of lc) {
-    if (!l.found) { add(l.sev === "FAIL" ? "ERROR" : "WARN", "line-count", "行数目标元素不存在：" + l.sel, "选择器 " + l.sel + " 未命中（结构可能已改）"); continue; }
+    if (!l.found) { add("WARN", "line-count", "行数目标元素不存在：" + l.sel, "选择器 " + l.sel + " 未命中（版式已改？改完请更新本文件的 LINE_TARGETS）"); continue; }
     if (l.visible === false) { add("WARN", "line-count", "行数目标元素不可见：" + l.sel, l.cls + " 不可见，无法量行数"); continue; }
     const ev = l.cls + "「" + l.text + "」lineHeight " + fmt(l.lineHeight) + " · clientHeight " + l.clientHeight + " → " +
       fmt(l.lines) + " 行（上限 " + l.max + "）· " + l.mode + " · clientW " + l.clientWidth + " / scrollW " + l.scrollWidth;

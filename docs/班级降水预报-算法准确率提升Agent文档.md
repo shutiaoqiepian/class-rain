@@ -6,6 +6,15 @@
 > 公告栏插件：`03-插件源码库/class-rain/lib/core.js`（算法，与 Python 逐条对拍）
 > 方法论母本：工作区项目 `18n-mspa` 的气象预测知识库（`research/README.md`、`docs/ALGORITHM-COLLAB.md`）
 >
+> ⚠️ **2026-12-26 提醒：本文是「主程序」的文档，搬进插件仓库后大部分引用已失效。**
+> 下面引用的 `rain_forecast.py`、`check_conv.py`、`verify_all.py`、`tools/accuracy_report.py`、
+> `docs/02-数据链路.md`、`docs/03-预测逻辑.md`、`docs/05-迭代记录.md`、`docs/07-错题本.md`、
+> `docs/ALGORITHM-COLLAB.md`、`research/README.md` **在本仓库里全都不存在**，
+> §6 的「7 步流程」和 §7 的「验证矩阵」因此**无法照做**——不要因为照它做而卡住，也不要凭空造这些文件。
+> **插件侧仍然有效的只有 §3 的口径纪律**（宁可漏报不可误报、空数据≠无雨、经验值不得说成准确率、
+> 不破坏留证），且它们是**提醒而非红线**：`AGENTS.md` 第 12 节只把「公告栏验收」与「语法」当硬红线。
+> 要改气象口径：告诉产品负责人一声，然后改 `lib/core.ts` / `lib/wording.ts` 即可。
+>
 > **本文档只干一件事：告诉你怎样改算法，才能把「预报准确率」真正提上去，而不是把界面改好看、把数值换个说法。**
 
 ---

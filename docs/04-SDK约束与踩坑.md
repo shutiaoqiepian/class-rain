@@ -212,7 +212,8 @@ anno.mainwindow.webview.readyState.mountAllowed === true   // 唯一许可
 - [ ] 有没有在 `initialize` 里 `await` 慢操作（>10 秒）？
 - [ ] 有没有在页面里放 `onclick` 或 `<script>`？
 - [ ] 新增样式用的是 `em` 还是 `px`？放对函数了吗？
-- [ ] 改了 `core.js` / `wording.js` 的话，与主程序对拍了吗（0 差异）？
+- [ ] 改了 `core.ts` / `wording.ts`（气象口径）的话，**告诉产品负责人了吗**？
+      （2026-12-26 起不再是红线；旧文档要求与 `rain_forecast.py` 对拍，仓库里没有该文件）
 - [ ] 改的是 `.ts` 吗？改完跑 `bash tools/build.sh` 了吗（产物在 `dist/`，不再拷回仓库）？
 - [ ] 有没有偷偷用 `fs` / `os` / `path` / `dns` / 子进程？自检 `[8] 合规` 组会拦
       （2026-12-13 起还拦 `node:` 前缀、动态 `require`、`process` / `__dirname` / `eval`）。
