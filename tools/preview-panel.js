@@ -35,6 +35,7 @@ const N = require("../dist/lib/net.js");
 const A = require("../dist/lib/alarm.js");
 const CFG = require("../dist/lib/config.js");
 const MAIN = require("../dist/main.js");
+const Y = require("../dist/lib/weekly.js");
 const buildPanelData = MAIN.__internals.buildPanelData;
 
 const ARGV = process.argv.slice(2);
@@ -83,11 +84,12 @@ function bjNowParts() {
 
 /** 一页预览：样式逐字来自 barCss() + panelCss()，DOM 逐字来自 barMarkup() + panelMarkup() */
 function pageHtml(ctx, viewDay) {
-  const { cfg, days, banner, health, alarm, res, nowH } = ctx;
+  const { cfg, days, banner, health, alarm, res, nowH, outlook, airQuality } = ctx;
   const data = buildPanelData({
     banner: banner, days: days, viewDay: viewDay, alarm: alarm, health: health,
     alarmNote: "", model: res.model || "", sourceUrl: res.url || "",
     fetchedAt: res.fetchedAt || "", source: res.source || "",
+    outlook: outlook || [], airQuality: airQuality || null,
   });
   const css = U.barCss(cfg) + U.panelCss();
   const barHtml = U.barMarkup({ banner: banner, health: health, days: days }, nowH);
@@ -159,10 +161,20 @@ function fixtureData(cfg) {
       temperature_2m_max: dmax, temperature_2m_min: dmin, sunrise: sr, sunset: ss },
   };
   const days = C.buildDays(raw, cfg);
+  const outlook = Y.buildOutlook(raw, cfg);
+  const aqRaw = {
+    hourly: {
+      time: time,
+      us_aqi: time.map((_, i) => 50 + (i % 40)),
+      pm2_5: time.map((_, i) => 20 + (i % 15)),
+      pm10: time.map((_, i) => 35 + (i % 20)),
+    },
+  };
   const now = { h: 7, mm: 0, frac: 7 };   /* 固定时间，保证审计 HTML 可重复 */
   const fetchedAt = y + "-" + pad2(m + 1) + "-" + pad2(d) + " 07:00";
   const res = { fetchedAt: fetchedAt, source: "固定 fixture（离线）", model: "fixture", url: "fixture://offline", raw: raw };
-  return { days: days, now: now, res: res };
+  const airQuality = Y.buildAirQuality(aqRaw, fetchedAt, "fixture://air");
+  return { days: days, now: now, res: res, outlook: outlook, airQuality: airQuality };
 }
 
 async function main() {
@@ -172,10 +184,11 @@ async function main() {
   N.setStore(null, function (msg) { console.error("[preview] " + msg); });
   A.setLogger(null);
 
-  let days, now, res, alarm = [], health;
+  let days, now, res, alarm = [], health, outlook = [], airQuality = null;
   if (FIXTURE) {
     const fx = fixtureData(cfg);
     days = fx.days; now = fx.now; res = fx.res;
+    outlook = fx.outlook; airQuality = fx.airQuality;
     health = { label: "固定 fixture（离线） · " + res.fetchedAt, short: "样例", color: "#556a80", tone: "ok" };
     process.stdout.write("使用离线固定 fixture（不联网）\n");
   } else {
@@ -188,7 +201,12 @@ async function main() {
       process.exit(1);
     }
     days = C.buildDays(res.raw, cfg);
+    try { outlook = Y.buildOutlook(res.raw, cfg); } catch (e) { outlook = []; }
     now = bjNowParts();
+    try {
+      const aq = await N.fetchAirQuality(cfg);
+      if (aq.raw) airQuality = Y.buildAirQuality(aq.raw, aq.fetchedAt, aq.url);
+    } catch (e) { console.error("[preview] 空气质量取数失败（预览按无数据渲染）：" + String((e && e.message) || e)); }
     health = { label: "实时数据（" + (res.source || "未知通路") + "） · " + res.fetchedAt, short: "实时", color: "#117a52", tone: "ok" };
     try {
       alarm = (await A.fetchAlarms(cfg)) || [];
@@ -198,7 +216,7 @@ async function main() {
   }
   const banner = W.bannerTextsToday(days, cfg, now.h, cfg.viewportWidth, res.fetchedAt, "", now.frac);
 
-  const ctx = { cfg, days, banner, health, alarm, res, nowH: now.h };
+  const ctx = { cfg, days, banner, health, alarm, res, nowH: now.h, outlook, airQuality };
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const files = [];
   for (const v of [0, 1]) {

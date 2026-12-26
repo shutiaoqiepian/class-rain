@@ -131,7 +131,7 @@ cdac01db014dd50dbb5716c7ff507049  tools/audit-panel.js
 f183bad4bb42e3c161214741eeeec618  tools/build.sh
 52e0fbc457fc81e64e239343d30e0b10  tools/lifecycle-tests.js
 b6f3a01686bf7925d6d6e317eda12bfd  tools/pack.sh
-089c74016bf982164b5f8a91e71faf43  tools/preview-panel.js
+06216d14eb5760eedc4a0bffa27b51e4  tools/preview-panel.js
 b47cb8768dfda62be006106046f51ba7  tools/review-tests.js
 acd333bd1e8d4239fd3260996c5e260b  tools/selfcheck-regressions.js
 b15ec8c1887d8cc94a1e990fa4f8ebd8  tools/update-manifest-md5.js
