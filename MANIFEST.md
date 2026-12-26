@@ -112,19 +112,20 @@
 
 <!-- MD5:BEGIN -->
 ```
-33520d5a0bc355abf76041d564391437  main.ts
+2246af1c339d875fcba954faac55a7d2  main.ts
 63e7ce91f000cad64a141f598726980e  tsconfig.json
-618d520bfea33d8155ab240b1d20098a  plugin.config.json
+2e3e290991a4377ada3f318ec6300794  plugin.config.json
 9e477bbc6941f93646a453646afacc0b  selfcheck.js
 866aee49258376686c21d8046edb5bdc  lib/alarm.ts
 1203b1f776afb5d1a338e07db6a277e3  lib/anno-sdk.d.ts
-30c6386dbe0db8e0abd0c4465a462898  lib/config.ts
+e8e3e1867d85610736806cca95ecde85  lib/config.ts
 e195a8f30610ea49f4d167170d56ef59  lib/core.ts
-9d8c4d95c5a2eff6153227d5e0b9012a  lib/net.ts
+d81bdc9e09deec4848e256666a1114b6  lib/net.ts
 166f10797eeac989231f0021e692dee1  lib/svgs.ts
-b5a009ee0dde7ed85377db25613ca809  lib/types.ts
+b05cf792db6ca825f6d9004d42bca1dd  lib/types.ts
 7da2c74f8096a313a484161f55134af7  lib/ui.ts
 1e798e6af9f5ba686d482a4e6b017e55  lib/utf8.ts
+9a9658215ce65d23e105ddd00ec1a561  lib/weekly.ts
 96e51eb87dbe65b17d06f66d956a0a4f  lib/wording.ts
 cdac01db014dd50dbb5716c7ff507049  tools/audit-panel.js
 f183bad4bb42e3c161214741eeeec618  tools/build.sh
@@ -134,18 +135,20 @@ b6f3a01686bf7925d6d6e317eda12bfd  tools/pack.sh
 b47cb8768dfda62be006106046f51ba7  tools/review-tests.js
 acd333bd1e8d4239fd3260996c5e260b  tools/selfcheck-regressions.js
 b15ec8c1887d8cc94a1e990fa4f8ebd8  tools/update-manifest-md5.js
-63b0202525eb7b252c92e9050856d963  tools/verify_bundle.sh
-ce45066e36bfeed94e2adb9111b998d6  dist/main.js
+bce66a3440878f7f30b1d2625f933aa9  tools/verify_bundle.sh
+1e1b3fcaca9bc8711e2c9cb0aa524a1f  tools/weekly-tests.js
+50e5823b9f576a2264deb6a38f075d57  dist/main.js
 80c91c675f9deefb18aa23f0e6b28960  dist/lib/alarm.js
-872ccfc99bfb251f7a5c9c8391d8e0a2  dist/lib/config.js
+98243ef8a7a8c5ad03037262e72846ff  dist/lib/config.js
 1866b906b8b57d419091dbc22c488d72  dist/lib/core.js
-780417a5b59aee52e5cd1bc3bab8f235  dist/lib/net.js
+0a88e74f42e72ce6c3face6d9a2a0754  dist/lib/net.js
 9bf56e4bac8b2ecf373ffdb01e09d0ab  dist/lib/svgs.js
 8963201168a2449f79025884824955f2  dist/lib/types.js
 3a4c9eb59fc4e2ce03339e60022a061d  dist/lib/ui.js
 5d32627b6bf6b3b4f2989d0483c038b7  dist/lib/utf8.js
+5cb4d728017f882ed4d8ad86eb237922  dist/lib/weekly.js
 f3b3647be79dc10ca93ae6bd44d6bab6  dist/lib/wording.js
-739628b3908697ecaf17acd83e8b7163  dist/plugin.config.json
+31e6b38669a656f024a7d59dd0f06203  dist/plugin.config.json
 ```
 <!-- MD5:END -->
 > 编译（2026-12-18 起）：`bash tools/build.sh`（唯一入口，tsc 必须是 5.9.3）→ `dist/`；

@@ -26,16 +26,34 @@ const API_HOST = "api.open-meteo.com";
 const API_PATH = "/v1/forecast";
 const UA = "ClassRainForecast-Plugin/1.0 (school announcer)";
 
-const HOURLY_VARS = [
+/* 核心字段：今明两天的降水算法与文案只认这些，老缓存也必须齐 */
+const HOURLY_CORE = [
   "precipitation_probability", "precipitation", "weather_code",
   "temperature_2m", "apparent_temperature", "relative_humidity_2m",
   "wind_speed_10m", "cape",
-].join(",");
+];
+/* 扩展字段：7 天展望与「更多天气」指标用；UV / 能见度只有 GFS 来源，
+   回落单 ECMWF 时会整列 null，所以校验只要求「数组存在」，不要求有值。 */
+const HOURLY_EXTRA = [
+  "dew_point_2m", "cloud_cover", "visibility", "wind_direction_10m",
+  "wind_gusts_10m", "surface_pressure", "uv_index",
+];
+const HOURLY_VARS = HOURLY_CORE.concat(HOURLY_EXTRA).join(",");
 
-const DAILY_VARS = [
+const DAILY_CORE = [
   "precipitation_probability_max", "precipitation_sum",
   "temperature_2m_max", "temperature_2m_min", "sunrise", "sunset",
-].join(",");
+];
+const DAILY_EXTRA = [
+  "weather_code", "precipitation_hours", "uv_index_max",
+  "wind_speed_10m_max", "wind_gusts_10m_max", "wind_direction_10m_dominant",
+];
+const DAILY_VARS = DAILY_CORE.concat(DAILY_EXTRA).join(",");
+
+/* 多模式聚合需要覆盖的字段表（核心 + 扩展）。
+   一家模型整列 null 时按现有 mean/median 口径自动退化成取另一家，不判失败。 */
+const AGG_HOURLY = HOURLY_CORE.concat(HOURLY_EXTRA);
+const AGG_DAILY = DAILY_CORE.concat(DAILY_EXTRA);
 
 const CACHE_VERSION = 1;
 /* 冷启动读快照的等待上限：initialize 的 10 秒预算里，存储读不该占大头 */
@@ -50,6 +68,12 @@ const MODEL_FALLBACK = DEFAULTS.forecast_model_fallback;
 const MODEL_FALLBACK_AFTER_SECONDS = DEFAULTS.model_fallback_after_seconds;
 
 /* ------------------------------------------------------------------ URL */
+function forecastDaysOf(cfg: PluginConfig): number {
+  const n = Number(cfg && cfg.forecast_days);
+  if (!Number.isFinite(n) || n < 1) return 7;
+  return Math.min(16, Math.round(n));
+}
+
 function buildUrl(cfg: PluginConfig, model?: string): string {
   const mdl = String(model || (cfg && cfg.forecast_model) || MODEL_PRIMARY);
   const q = [
@@ -58,7 +82,7 @@ function buildUrl(cfg: PluginConfig, model?: string): string {
     "hourly=" + HOURLY_VARS,
     "daily=" + DAILY_VARS,
     "timezone=" + encodeURIComponent(cfg.timezone || "Asia/Shanghai"),
-    "forecast_days=3",
+    "forecast_days=" + forecastDaysOf(cfg),
     "models=" + encodeURIComponent(mdl).replace(/%2C/g, ","),
   ].join("&");
   return "https://" + API_HOST + API_PATH + "?" + q;
@@ -167,14 +191,15 @@ function validate(raw: RawForecast | null | undefined): boolean {
     const th = Number(tm[2]);
     if (th < 0 || th > 23) return false;
   }
-  /* 同属 hourly 的数组全部存在且长度与 time 一致 */
-  for (const k of HOURLY_VARS.split(",")) {
+  /* 只校验核心字段：老缓存（3 天 / 8 字段）必须照样能读回，
+     扩展字段缺失只影响 7 天展望与更多天气，不影响今明两天的降水播报。 */
+  for (const k of HOURLY_CORE) {
     if (!Array.isArray(h[k]) || h[k].length !== n) return false;
   }
   /* daily 也必须存在且长度与 time 对得上（缺了 buildDays 会取不到 tmin/tmax） */
   const d = raw.daily;
   if (!d || !Array.isArray(d.time) || !d.time.length) return false;
-  for (const k of DAILY_VARS.split(",")) {
+  for (const k of DAILY_CORE) {
     if (!Array.isArray(d[k]) || d[k].length !== d.time.length) return false;
   }
   /* 至少有一天是可用的概率或雨量，避免整包是错误页 */
@@ -234,39 +259,53 @@ function aggregateMultiModel(raw: RawForecast, models: string[], primary: string
     const m = Math.floor(xs.length / 2);
     return xs.length % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2;
   };
+  /* 阵风 / 紫外线取两家较大值：预报保守取风险较高的一侧，
+     且一家整列 null 时自动退化为取另一家（UV 只有 GFS 提供）。 */
+  const maxNonNull = (vals: unknown[]): number | null => {
+    const xs = vals.map(num).filter((v): v is number => v !== null);
+    return xs.length ? Math.max.apply(null, xs) : null;
+  };
   const units: Record<string, unknown> = {};
   if (h.hourly_units && typeof h.hourly_units === "object") Object.assign(units, h.hourly_units);
 
   const hourly: Record<string, unknown[]> = { time: h.time.slice() };
   const hourlyUnits: Record<string, string> = { time: "iso8601" };
-  const hourlyVars = ["precipitation_probability", "precipitation", "weather_code",
-    "temperature_2m", "apparent_temperature", "relative_humidity_2m", "wind_speed_10m", "cape"];
-  for (const v of hourlyVars) {
+  for (const v of AGG_HOURLY) {
     const cols = models.map(m => h[v + "_" + m]).filter(a => Array.isArray(a) && a.length === n);
-    if (cols.length !== models.length) return null;
+    if (cols.length !== models.length) {
+      /* 核心字段缺一家 → 整包不可用；扩展字段缺 → 跳过该列，不影响降水主流程 */
+      if (HOURLY_CORE.indexOf(v) >= 0) return null;
+      continue;
+    }
     const agg = new Array(n);
     for (let i = 0; i < n; i++) {
       const vals = cols.map(a => a[i]);
-      if (v === "precipitation") agg[i] = median(vals);
+      if (v === "precipitation" || v === "cape") agg[i] = median(vals);
+      else if (v === "wind_gusts_10m" || v === "uv_index" || v === "visibility") agg[i] = maxNonNull(vals);
       else if (v === "weather_code") agg[i] = majorityCode(vals, cols, models, prim, i);
-      else if (v === "cape") agg[i] = median(vals);
       else agg[i] = mean(vals);
     }
     hourly[v] = agg;
-    hourlyUnits[v] = String(units[v + "_" + models[0]] || "");
+    hourlyUnits[v] = String(units[v + "_" + models[0]] || units[v + "_" + models[1]] || "");
   }
 
   const d: Record<string, unknown[]> = raw.daily || {};
   const daily: Record<string, unknown[]> = { time: Array.isArray(d.time) ? d.time.slice() : [] };
-  const dailyVars = ["precipitation_probability_max", "precipitation_sum",
-    "temperature_2m_max", "temperature_2m_min"];
-  for (const v of dailyVars) {
+  for (const v of AGG_DAILY) {
     const cols = models.map(m => d[v + "_" + m]).filter(a => Array.isArray(a) && a.length === daily.time.length);
-    if (cols.length !== models.length) return null;
+    if (cols.length !== models.length) {
+      if (DAILY_CORE.indexOf(v) >= 0) return null;
+      continue;
+    }
     const agg = new Array(daily.time.length);
     for (let i = 0; i < daily.time.length; i++) {
       const vals = cols.map(a => a[i]);
-      agg[i] = (v === "precipitation_sum") ? median(vals) : mean(vals);
+      if (v === "precipitation_sum") agg[i] = median(vals);
+      else if (v === "wind_gusts_10m_max" || v === "uv_index_max") agg[i] = maxNonNull(vals);
+      else if (v === "weather_code" || v === "wind_direction_10m_dominant") {
+        const a = cols[0][i];
+        agg[i] = num(a);
+      } else agg[i] = mean(vals);
     }
     daily[v] = agg;
   }
@@ -302,9 +341,8 @@ function validateMulti(raw: RawForecast | null | undefined, models: string[]): b
   if (!Number.isFinite(Date.parse(String(h.time[0])))) return false;
   const n = h.time.length;
   if (!Array.isArray(models) || models.length < 2) return false;
-  const hourlyVars = ["precipitation_probability", "precipitation", "weather_code",
-    "temperature_2m", "apparent_temperature", "relative_humidity_2m", "wind_speed_10m", "cape"];
-  for (const v of hourlyVars) {
+  /* 核心字段每家都必须齐；扩展字段按需，缺失只影响 7 天展望 / 更多天气 */
+  for (const v of HOURLY_CORE) {
     for (const m of models) {
       const a = h[v + "_" + m];
       if (!Array.isArray(a) || a.length !== n) return false;
@@ -440,6 +478,53 @@ function nowText(): string {
     p(d.getHours()) + ":" + p(d.getMinutes());
 }
 
+/* ------------------------------------------------------------------ 空气质量（独立失败域）
+ * 独立主机、独立请求，取不到直接返回 null，绝不影响降水主流程。
+ * 与预警一样是「附加信息」：界面拿到 null 就整块不显示。 */
+const AQ_HOST = "air-quality-api.open-meteo.com";
+const AQ_PATH = "/v1/air-quality";
+const AQ_VARS = "pm2_5,pm10,us_aqi,european_aqi";
+
+function buildAirQualityUrl(cfg: PluginConfig): string {
+  const q = [
+    "latitude=" + encodeURIComponent(cfg.latitude),
+    "longitude=" + encodeURIComponent(cfg.longitude),
+    "hourly=" + AQ_VARS,
+    "timezone=" + encodeURIComponent(cfg.timezone || "Asia/Shanghai"),
+    "forecast_days=" + forecastDaysOf(cfg),
+  ].join("&");
+  return "https://" + AQ_HOST + AQ_PATH + "?" + q;
+}
+
+interface AirQualityResult {
+  raw: RawForecast | null;
+  url: string;
+  fetchedAt: string;
+  error: string;
+}
+
+async function fetchAirQuality(cfg: PluginConfig, timeoutMs?: number): Promise<AirQualityResult> {
+  const url = buildAirQualityUrl(cfg);
+  /* 空气质量是附加信息，接口偶发慢到 6~7 秒；给独立宽松超时 + 一次重试，
+     失败也只返回 null，绝不阻塞或影响降水取数。 */
+  const ms = Math.max(15000, Math.min(30000, (timeoutMs || Math.max(15, cfg.fetch_timeout_seconds || 6)) * 1000));
+  let lastErr = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const body = await httpsGet(url, ms);
+      let raw: RawForecast;
+      try { raw = JSON.parse(body) as RawForecast; } catch (e) { throw new Error("空气质量 JSON 解析失败"); }
+      const h = raw && raw.hourly;
+      if (!h || !Array.isArray(h.time) || !Array.isArray(h.us_aqi)) throw new Error("空气质量数据结构不合法");
+      return { raw: raw, url: url, fetchedAt: nowText(), error: "" };
+    } catch (e: unknown) {
+      lastErr = String((e && (e as { message?: unknown }).message) || e);
+      if (/^HTTP 4\d\d/.test(lastErr)) break;   /* 参数错误重试无意义 */
+    }
+  }
+  return { raw: null, url: url, fetchedAt: "", error: lastErr };
+}
+
 /* ------------------------------------------------------------------ 缓存
  * 内存是热路径，持久化交给 SDK 的 anno.storage（按插件 ID 隔离、异步、原子落盘），
  * 插件自己不碰文件。启动时 hydrateCache() 读回上一次成功的快照，
@@ -570,6 +655,8 @@ export = {
   multiModelsOf, aggregateMultiModel, majorityCode,
   loadCache, saveCache, clearCache, cacheMeta, buildCachePayload, cacheAgeHours, isStale,
   setStore, hydrateCache, persistCache, CACHE_KEY,
-  HOURLY_VARS, DAILY_VARS,
+  HOURLY_VARS, DAILY_VARS, HOURLY_CORE, HOURLY_EXTRA, DAILY_CORE, DAILY_EXTRA,
+  AGG_HOURLY, AGG_DAILY, forecastDaysOf,
+  buildAirQualityUrl, fetchAirQuality,
   MODEL_PRIMARY, MODEL_FALLBACK, MODEL_FALLBACK_AFTER_SECONDS,
 };

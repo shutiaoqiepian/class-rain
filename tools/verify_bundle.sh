@@ -58,6 +58,7 @@ node selfcheck.js
 node tools/selfcheck-regressions.js
 node tools/review-tests.js
 node tools/lifecycle-tests.js
+node tools/weekly-tests.js
 
 echo "== 版本（单一来源：main.ts 的 plugin.version）=="
 VERSION="$(node -e 'process.stdout.write(String(require("./dist/main.js").default.version))')"

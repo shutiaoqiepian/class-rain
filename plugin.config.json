@@ -21,6 +21,8 @@
     ]
   ],
   "refresh_minutes": 30,
+  "forecast_days": 7,
+  "air_quality_enabled": true,
   "fetch_timeout_seconds": 6,
   "fetch_retry_seconds": 120,
   "staleHours": 6,

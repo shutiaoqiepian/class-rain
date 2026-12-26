@@ -3,6 +3,42 @@
 > 版本号只写在一处：`main.ts` 的 `plugin.version`。从 2026-12-18 起，每次改动先在这里记一条，
 > 再改版本号。格式：主版本（不兼容）· 次版本（功能 / 行为变化）· 修订（纯修正）。
 
+## 未发布 · 2026-12-26（数据层：7 天预报 + 空气质量）
+
+界面布局仍待产品负责人拍板；本轮先落地**数据层**，不动任何界面、不改 `core.ts` / `wording.ts`。
+
+- **新增 `lib/weekly.ts`**（独立模块）：`buildOutlook()` 从 7 天原始预报产出逐日展望
+  （天气码、气温、日最大概率、日雨量、最大阵风、UV、趋势一句话）；
+  `buildAirQuality()` / `aqiLevel()` 从空气质量接口产出当前 AQI、PM2.5/PM10、逐日均值与建议。
+  趋势只说概率与雨量、**不报具体时刻**（3 天外起止时刻不可靠）。
+- **配置**：`plugin.config.json` 与 `lib/config.ts` 新增 `forecast_days: 7`、`air_quality_enabled: true`。
+- **`lib/net.ts`**：
+  - `HOURLY_VARS` / `DAILY_VARS` 扩到 15 + 12 个字段，`forecast_days` 读配置（封顶 16）。
+  - **核心字段与扩展字段分离**：`validate()` / `validateMulti()` / `aggregateMultiModel()` 只把核心字段当硬门槛，
+    扩展字段缺失只跳过该列，**老缓存（3 天 8 字段）与老多模式 fixture 照常可用**。
+  - 扩展聚合口径：阵风 / UV 取两家较大值（保守取风险高的一侧，且 UV 只有 GFS 有时自动退化为取 GFS），
+    风向与逐日天气码取主模型，其余均值 / 中位。
+  - 新增独立 `fetchAirQuality()`：走 `air-quality-api.open-meteo.com`，独立 15 秒超时 + 一次重试，
+    失败返回 null，**绝不影响降水主流程**。
+- **`main.ts`**：接入 `outlook` / `airQuality` 两条独立失败域，与降水、预警并列；
+  刷新Cached、定时轮询、⟳ 手动刷新都会更新；空气质量 20 分钟去重、并发单飞、生命周期号防串入。
+- **`lib/types.ts`**：`PanelData` 增加 `outlook` / `airQuality` / `airNote` 可选字段（向后兼容）。
+- **新增 `tools/weekly-tests.js`**（21 项，离线行为测试），已纳入 `tools/verify_bundle.sh`。
+
+### 实测（2026-12-26）
+
+- 真实 7 天多模式（`ecmwf_ifs025,gfs_seamless`）：168 小时 / 7 天，30.9 KB，聚合成功；
+  UV 与能见度 ECMWF 整列 null、GFS 168/168，聚合后 168/168 有值（自动退化取 GFS）。
+- 真实空气质量：当前 AQI 73「良」、PM2.5 40.4、逐日均值 5 天（后两天缺测，不显示成 0）。
+- 老缓存（3 天核心字段）：`validate()` 仍为 true，只产 1 天展望，不造数据。
+
+### 复验
+
+`bash tools/verify_bundle.sh` → `VERIFY OK`；selfcheck 84 项 · 回归 21/21 ·
+review-tests 30 项 · lifecycle-tests 4 项 · weekly-tests 21 项；排版审计 `PASS 20 / WARN 0 / FAIL 0`。
+
+> 版本号仍是 **2.3.0**（界面未改，待布局拍板后一并升版）。
+
 ## 未发布 · 2026-12-26（HANDOFF / README 加注：交接文本不是当前规矩）
 
 产品负责人指出：`HANDOFF.md` 是**交接文本**，可以适当改；此前我把它当不可动的基线，被自己的约束绊住了。

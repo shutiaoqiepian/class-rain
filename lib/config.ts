@@ -25,6 +25,10 @@ export interface PluginConfig {
   short_heavy_mmh: number;
   school_hours: SchoolWindow[];
   refresh_minutes: number;
+  /** 预报天数（Open-Meteo 上限 16）；7 天逐日展望用，今明两天的降水口径不受影响 */
+  forecast_days: number;
+  /** 空气质量独立取数；取不到就整块不显示，不影响降水播报 */
+  air_quality_enabled: boolean;
   fetch_timeout_seconds: number;
   fetch_retry_seconds: number;
   staleHours: number;
@@ -66,6 +70,8 @@ export const DEFAULTS: PluginConfig = {
   short_heavy_mmh: 20.0,
   school_hours: [[7.167, 11.917], [14.5, 17.833], [19, 22]],
   refresh_minutes: 30,
+  forecast_days: 7,
+  air_quality_enabled: true,
   fetch_timeout_seconds: 6,
   fetch_retry_seconds: 120,
   staleHours: 6,

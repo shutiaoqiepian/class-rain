@@ -165,6 +165,37 @@ export interface PanelData {
   sourceUrl?: string;
   fetchedAt?: string;
   source?: string;
+  /** 7 天逐日展望与空气质量（独立失败域，取不到就为空 / null） */
+  outlook?: DayOutlook[];
+  airQuality?: AirQuality | null;
+  airNote?: string;
+}
+
+/** 逐日展望（lib/weekly.ts 产出） */
+export interface DayOutlook {
+  date_key: string;
+  label: string;
+  code: number | null;
+  tmin: number | null;
+  tmax: number | null;
+  max_prob: number | null;
+  total_mm: number | null;
+  gust_max: number | null;
+  uv_max: number | null;
+  trend: string;
+  valid: boolean;
+}
+
+/** 空气质量（lib/weekly.ts 产出） */
+export interface AirQuality {
+  fetchedAt: string;
+  aqi: number | null;
+  level: string;
+  tip: string;
+  pm25: number | null;
+  pm10: number | null;
+  daily: Record<string, number>;
+  sourceUrl: string;
 }
 
 /** ui.ts 用到的 core.js 接口（只为拿类型，不重复实现） */

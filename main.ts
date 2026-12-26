@@ -1,6 +1,6 @@
 "use strict";
 import type { AnnoAPI, AnnoElement, AnnoWebviewReadyState } from "./lib/anno-sdk";
-import type { PluginConfig, Day, Banner, AlarmItem, PanelData } from "./lib/types";
+import type { PluginConfig, Day, Banner, AlarmItem, PanelData, DayOutlook, AirQuality } from "./lib/types";
 /**
  * class-rain —— 班级降水预报 · 公告栏插件
  *
@@ -20,6 +20,7 @@ import W = require("./lib/wording");
 import N = require("./lib/net");
 import U = require("./lib/ui");
 import A = require("./lib/alarm");
+import Y = require("./lib/weekly");
 import CFG = require("./lib/config");
 
 const PLUGIN_ID = "class-rain";
@@ -51,6 +52,10 @@ let lastError = "";
 let dataKind = "none";      /* live | cache | stale | none */
 let cacheAgeH: number | null = null;
 let alarmNote = "";         /* 预警获取失败时的界面提示 */
+/* 7 天逐日展望 + 空气质量：独立失败域，取不到就为空，绝不影响降水播报 */
+let outlook: DayOutlook[] = [];
+let airQuality: AirQuality | null = null;
+let airNote = "";
 let alarm: AlarmItem[] = [];
 let alarmAt = 0;
 let viewDay = 0;
@@ -159,6 +164,7 @@ async function doRefresh() {
   if (res.raw) {
     const builtDays: Day[] = C.buildDays(res.raw, cfg);
     days = builtDays;
+    try { outlook = Y.buildOutlook(res.raw, cfg); } catch (e: unknown) { outlook = []; safeLog("warn", "逐日展望解析失败：" + errText(e)); }
     fetchedAt = res.fetchedAt;
     source = res.source;
     model = res.model || "";
@@ -174,6 +180,7 @@ async function doRefresh() {
     const cache = N.loadCache();
     if (cache) {
       days = C.buildDays(cache.raw, cfg);
+      try { outlook = Y.buildOutlook(cache.raw, cfg); } catch (e: unknown) { outlook = []; }
       fetchedAt = cache.fetched_at || "";
       /* 统一成「缓存（<原通路>）」，避免与实时串「实时数据（通路）」混淆；
          真正的文案判定在 healthOf()，这里只负责把「这是缓存」这件事表达清楚。 */
@@ -202,6 +209,49 @@ async function doRefresh() {
     health = { label: "取数异常 · 稍后自动重试", short: "失败", color: "#a85000", tone: "warn" };
     try { await paintBar(); } catch (e2) { /* ignore */ }
   }
+}
+
+/* ------------------------------------------------------------------ 空气质量（失败静默，独立失败域） */
+let airInflight: Promise<void> | null = null;
+let airSeq = 0;
+const AIR_DEDUP_MS = 20 * 60 * 1000;
+let airAt = 0;
+
+function refreshAir(force?: boolean): Promise<void> {
+  const cfg = config;
+  if (!cfg || !cfg.air_quality_enabled) return Promise.resolve();
+  if (!force && Date.now() - airAt < AIR_DEDUP_MS) return Promise.resolve();
+  if (airInflight) return airInflight;
+  const seq = ++airSeq;
+  const p = airRun(seq, cfg);
+  airInflight = p;
+  void p.finally(function () { if (airInflight === p) airInflight = null; }).catch(function () {});
+  return p;
+}
+
+async function airRun(seq: number, cfg: PluginConfig): Promise<void> {
+  try {
+    const res = await N.fetchAirQuality(cfg);
+    if (destroyed || seq !== airSeq) return;
+    if (res.raw) {
+      const aq = Y.buildAirQuality(res.raw, res.fetchedAt, res.url);
+      airQuality = aq;
+      airNote = "";
+      airAt = Date.now();
+      safeLog("info", "空气质量：" + (aq ? (aq.level + " AQI " + aq.aqi) : "暂无有效数据"));
+    } else {
+      airQuality = null;
+      airNote = "空气质量暂时取不到，不影响降水预报";
+      safeLog("warn", "空气质量取数失败（不影响降水）：" + res.error);
+    }
+  } catch (e: unknown) {
+    if (destroyed || seq !== airSeq) return;
+    airQuality = null;
+    airNote = "空气质量暂时取不到，不影响降水预报";
+    safeLog("warn", "空气质量流程异常（不影响降水）：" + errText(e));
+  }
+  if (destroyed || seq !== airSeq) return;
+  if (panelOpen) await renderPanel();
 }
 
 /* ------------------------------------------------------------------ 气象预警（失败静默） */
@@ -435,6 +485,9 @@ interface PanelDataInput {
   sourceUrl?: string;
   fetchedAt?: string;
   source?: string;
+  outlook?: DayOutlook[];
+  airQuality?: AirQuality | null;
+  airNote?: string;
 }
 
 /** 纯数据组装：main 的 panelData() 与 tools/preview-panel.js 共用同一份 */
@@ -450,6 +503,9 @@ function buildPanelData(input: PanelDataInput): PanelData {
     sourceUrl: input.sourceUrl || "",
     fetchedAt: input.fetchedAt || "",
     source: input.source || "",
+    outlook: input.outlook || [],
+    airQuality: input.airQuality || null,
+    airNote: input.airNote || "",
   };
 }
 
@@ -459,6 +515,7 @@ function panelData(): PanelData | null {
     banner: banner, days: days, health: health, viewDay: viewDay,
     alarm: alarm, alarmNote: alarmNote, model: model,
     sourceUrl: sourceUrl, fetchedAt: fetchedAt, source: source,
+    outlook: outlook, airQuality: airQuality, airNote: airNote,
   });
 }
 
@@ -557,7 +614,7 @@ async function bindPanel() {
   };
   await attach("#crp-close", function () { void closePanel(); });
   await attach("#crp-info", function () { void openInfo(); });
-  await attach("#crp-reload", function () { void refresh(); void refreshAlarm(true); });
+  await attach("#crp-reload", function () { void refresh(); void refreshAlarm(true); void refreshAir(true); });
   await attach("#crp-swap", function () {
     viewDay = viewDay === 0 ? 1 : 0;
     safeLog("info", "切换到 " + (viewDay === 0 ? "今天" : "明天"));
@@ -767,6 +824,7 @@ function startPolling() {
     if (destroyed) return;
     void refresh();
     void refreshAlarm(false);
+    void refreshAir(false);
   }, ms);
 }
 function stopPolling() {
@@ -794,6 +852,7 @@ const plugin = {
     days = null; banner = null; fetchedAt = ""; source = ""; model = ""; sourceUrl = ""; lastError = "";
     dataKind = "none"; cacheAgeH = null; viewDay = 0;
     alarm = []; alarmAt = 0; alarmNote = "";
+    outlook = []; airQuality = null; airNote = ""; airAt = 0;
     health = { label: "正在取数…", short: "失败", color: "#7c8fa3", tone: "warn" };
     try { await N.hydrateCache(); } catch (e: unknown) { safeLog("warn", "读回快照异常：" + errText(e)); }
     if (destroyed || myLife !== lifecycleId) return;
@@ -805,6 +864,7 @@ const plugin = {
     if (cache) {
       try {
         days = C.buildDays(cache.raw, config);
+        try { outlook = Y.buildOutlook(cache.raw, config); } catch (e: unknown) { outlook = []; }
         fetchedAt = cache.fetched_at || "";
         source = "缓存（" + (cache.source || "未知通路") + "）";   /* 与 refresh() 保持一致 */
         const cm0 = N.cacheMeta(cache);
@@ -856,5 +916,5 @@ const plugin = {
 
 /* 给自检用的内部出口（宿主只认 default） */
 export const __internals = { loadConfig, DEFAULTS: CFG.DEFAULTS, MODE_THRESHOLDS: CFG.MODE_THRESHOLDS,
-  openPanel, openInfo, mount, unmount, paintBar, refresh, buildPanelData };
+  openPanel, openInfo, mount, unmount, paintBar, refresh, buildPanelData, refreshAir };
 export default plugin;
