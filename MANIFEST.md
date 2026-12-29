@@ -113,9 +113,9 @@
 <!-- MD5:BEGIN -->
 ```
 2246af1c339d875fcba954faac55a7d2  main.ts
-63e7ce91f000cad64a141f598726980e  tsconfig.json
+cab85c808444e272d892b3a3d57ca8ce  tsconfig.json
 2e3e290991a4377ada3f318ec6300794  plugin.config.json
-a57fb8c605eee85804d730f9883c764f  selfcheck.js
+1c4f5188e0ff7a82ac4365418d2664de  selfcheck.js
 866aee49258376686c21d8046edb5bdc  lib/alarm.ts
 1203b1f776afb5d1a338e07db6a277e3  lib/anno-sdk.d.ts
 e8e3e1867d85610736806cca95ecde85  lib/config.ts
@@ -134,8 +134,9 @@ b6f3a01686bf7925d6d6e317eda12bfd  tools/pack.sh
 06216d14eb5760eedc4a0bffa27b51e4  tools/preview-panel.js
 b47cb8768dfda62be006106046f51ba7  tools/review-tests.js
 acd333bd1e8d4239fd3260996c5e260b  tools/selfcheck-regressions.js
+40c717afd39ad39bb405d917e7ca7540  tools/uikit-verify.js
 b15ec8c1887d8cc94a1e990fa4f8ebd8  tools/update-manifest-md5.js
-bce66a3440878f7f30b1d2625f933aa9  tools/verify_bundle.sh
+698ff9c914c859a36edc74b861f1c2f7  tools/verify_bundle.sh
 1e1b3fcaca9bc8711e2c9cb0aa524a1f  tools/weekly-tests.js
 50e5823b9f576a2264deb6a38f075d57  dist/main.js
 80c91c675f9deefb18aa23f0e6b28960  dist/lib/alarm.js

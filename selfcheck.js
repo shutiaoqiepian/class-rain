@@ -265,8 +265,12 @@ const BUILTIN_SAMPLE = (function () {
   console.log("[8] 合规（数据访问 / 网络 / 无子进程）");
   const libSrc = name => fs.readFileSync(path.join(DIST, "lib", name), "utf8");
   const netSrc = libSrc("net.js"), alarmSrc = libSrc("alarm.js");
-  const allLibSrc = ["core.js", "wording.js", "net.js", "ui.js", "alarm.js"]
-    .map(libSrc).join("\n");
+  /* 2026-12-29：lib/ 下新增了子目录（lib/uikit/），这里改成递归收集，
+     否则子目录里的模块不参与「只用 https」这条检查。 */
+  const walkJs = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
+    e.isDirectory() ? walkJs(path.join(dir, e.name))
+      : (e.name.endsWith(".js") ? [path.join(dir, e.name)] : []));
+  const allLibSrc = walkJs(path.join(DIST, "lib")).map(f => fs.readFileSync(f, "utf8")).join("\n");
   ok(!/require\(\s*["'](fs|os|path)["']\s*\)/.test(netSrc), "取数模块不再读写文件");
   ok(!/require\(\s*["']dns["']\s*\)/.test(netSrc), "取数走系统 DNS，不自行解析");
   ok(!/require\(\s*["'](fs|os|path|dns)["']\s*\)/.test(alarmSrc), "预警模块不读写文件、不自行解析 DNS");
@@ -277,19 +281,26 @@ const BUILTIN_SAMPLE = (function () {
      换成 `.ts` 源、换成 `node:` 前缀、写成动态 require 就全漏了。这里按**全包**扫一遍。
      扫描对象 = main.js + lib/*.js（真正的运行时），比扫 .ts 更严：
      编译产物才是宿主 require 进去的东西。 */
-  const RUNTIME_FILES = [path.join(DIST, "main.js")].concat(
-    fs.readdirSync(path.join(DIST, "lib")).filter(f => f.endsWith(".js")).map(f => path.join(DIST, "lib", f)));
+  const RUNTIME_FILES = [path.join(DIST, "main.js")].concat(walkJs(path.join(DIST, "lib")));
   const runtimeSrc = RUNTIME_FILES.map(f => fs.readFileSync(f, "utf8")).join("\n");
 
   /* 禁用的 Node 内置模块。相对路径（./lib/xxx.js）与 JSON 配置模块导入是允许的，
      名单里的名字则一律不允许——包括 `node:fs` 这种带前缀的写法。 */
   const BANNED = ["fs", "os", "path", "dns", "child_process", "net", "tls", "worker_threads",
     "http", "http2", "crypto", "zlib", "vm", "cluster", "readline", "stream"];
-  const requireCalls = Array.from(runtimeSrc.matchAll(/require\(\s*(["'])([^"']+)\1\s*\)/g)).map(m => m[2]);
-  const banned = requireCalls.filter(s => {
-    const bare = s.replace(/^node:/, "");
-    return BANNED.indexOf(bare) >= 0;
-  });
+  /* 带上「哪个文件 require 的」：嵌套目录（lib/uikit/**）用 ../../core 这类相对路径，
+     必须按调用方所在目录解析，才能判断它有没有跑到本包外面。 */
+  const requireCalls = [];
+  for (const f of RUNTIME_FILES) {
+    /* 先剥注释：文档注释里的 require 示例不是真的调用，不该被算进来 */
+    const src = fs.readFileSync(f, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+    for (const m of src.matchAll(/require\(\s*(["'])([^"']+)\1\s*\)/g)) {
+      requireCalls.push({ from: f, spec: m[2] });
+    }
+  }
+  const banned = requireCalls.filter(c => BANNED.indexOf(c.spec.replace(/^node:/, "")) >= 0).map(c => c.spec);
   ok(banned.length === 0, "运行时零原生 IO（含 node: 前缀写法）",
     "发现：" + (banned.join(",") || "无"));
 
@@ -307,8 +318,17 @@ const BUILTIN_SAMPLE = (function () {
   /* 允许清单核对：运行时 require 的目标只能是三类——本包内部相对模块、
      plugin.config.json（JSON 模块导入）、以及唯一允许的内置模块 https。
      名单外的任何目标都会立刻暴露「悄悄引了新依赖」。 */
-  const isAllowed = s => /^\.\//.test(s) || s === "../plugin.config.json" || s === "https";
-  const outside = requireCalls.filter(s => !isAllowed(s));
+  /* 白名单：https，或解析后仍落在本包内的相对路径（内部模块 / JSON 配置都算）。
+     比「只认 ./ 开头」严格：会真的把路径解析出来，越界（跑到包外）一律拦。 */
+  const PKG_ROOT = __dirname;
+  const isAllowed = c => {
+    if (c.spec === "https") return true;
+    if (!/^\.\.?\//.test(c.spec)) return false;          /* 裸模块名：只放行 https */
+    const resolved = path.resolve(path.dirname(c.from), c.spec);
+    if (resolved !== PKG_ROOT && !resolved.startsWith(PKG_ROOT + path.sep)) return false;
+    return fs.existsSync(resolved) || fs.existsSync(resolved + ".js");
+  };
+  const outside = requireCalls.filter(c => !isAllowed(c)).map(c => c.spec + "（来自 " + path.relative(PKG_ROOT, c.from) + "）");
   ok(outside.length === 0, "运行时 require 只指向本包内部模块、配置与 https",
     "名单外目标：" + (outside.join(",") || "无"));
 

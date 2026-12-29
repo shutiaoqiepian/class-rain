@@ -14,9 +14,12 @@ echo "== 构建产物（dist/）=="
 for f in dist/main.js dist/plugin.config.json; do
   [ -f "$f" ] || { echo "ERROR: 缺 $f（构建没跑成功？先跑 bash tools/build.sh）"; exit 1; }
 done
-COUNT="$(ls dist/lib/*.js 2>/dev/null | wc -l | tr -d ' ')"
+# 运行时产物清单：main.js + dist/lib 下**所有** .js（含 lib/uikit/ 这类子目录）。
+# 2026-12-29：以前只扫 dist/lib/*.js，嵌套目录里的违规（已实测内联 SVG 会漏）扫不到。
+mapfile -t RT_FILES < <(find dist -name '*.js' -type f | sort)
+COUNT="$(find dist/lib -name '*.js' -type f 2>/dev/null | wc -l | tr -d ' ')"
 [ "$COUNT" -ge 1 ] || { echo "ERROR: dist/lib 没有 *.js（构建没跑成功？）"; exit 1; }
-echo "dist/main.js + dist/lib/*.js（$COUNT 个）+ dist/plugin.config.json"
+echo "dist/main.js + dist/lib 下 $COUNT 个 .js（含子目录）+ dist/plugin.config.json"
 
 echo "== 源码树 / Git 索引里的 tsc 产物（提醒，不拦路）=="
 # 公告栏方 B-1 要求的是「不要把 tsc 产物当维护源码提交」，方式是仓库约定，不是验收红线。
@@ -129,7 +132,7 @@ if grep -nE 'require\(\s*[^"'"'"')]' dist/main.js dist/lib/*.js; then
 else
   echo "运行时没有动态 require"
 fi
-if grep -nE '\bprocess\b|__dirname|__filename|\beval\(|new Function' dist/main.js dist/lib/*.js; then
+if grep -nE '\bprocess\b|__dirname|__filename|\beval\(|new Function' "${RT_FILES[@]}"; then
   echo "ERROR: 运行时出现 process / __dirname / eval 等绕行入口"; exit 1
 else
   echo "运行时没有 process / __dirname / eval"
@@ -138,9 +141,10 @@ fi
 echo "== 语言（提醒，不拦路）=="
 # 2026-12-26 起降级：全 TS 是公告栏方 2026-12-13 的要求，但那是「不要新增违规 JS」，
 # 不是验收时会逐文件拦的事。保留提醒，改构建组织时看得见。
-for f in dist/lib/*.js; do
-  base="$(basename "$f" .js)"
-  [ -f "lib/$base.ts" ] || echo "WARN: $f 没有同名 .ts 源"
+for f in $(find dist/lib -name '*.js' -type f | sort); do
+  src="lib/${f#dist/lib/}"
+  src="${src%.js}.ts"
+  [ -f "$src" ] || echo "WARN: $f 没有同名 .ts 源（应为 $src）"
 done
 for f in lib/*.js; do
   [ -e "$f" ] && echo "WARN: 源码目录里有 $f（约定是只放 .ts）"
@@ -164,7 +168,7 @@ echo "== 页面红线 =="
 # 图标方案（提醒，不拦路）：公告栏方 2026-12-13 要求删掉内联 SVG、图标走公告页自带的
 # bootstrap-icons 字体。那是「别带字体/别带 path 数据进公告页」的约定，不是验收会逐字节拦的事。
 # 保留提醒：真要换图标方案时看得见，但不会拦住迭代。
-if grep -nE '<svg|<path[ ]+d=|BI_SVG' dist/main.js dist/lib/*.js; then
+if grep -nE '<svg|<path[ ]+d=|BI_SVG' "${RT_FILES[@]}"; then
   echo "WARN: 运行时出现内联 SVG——公告栏方 2026-12-13 要求用 <i class=\"bi bi-…\">（公告页自带字体）"
 else
   echo "无内联 SVG（图标由公告页 bootstrap-icons 字体渲染）"

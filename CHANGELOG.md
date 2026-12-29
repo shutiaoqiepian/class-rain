@@ -3,6 +3,43 @@
 > 版本号只写在一处：`main.ts` 的 `plugin.version`。从 2026-12-18 起，每次改动先在这里记一条，
 > 再改版本号。格式：主版本（不兼容）· 次版本（功能 / 行为变化）· 修订（纯修正）。
 
+## 未发布 · 2026-12-29（拆分 UI 结构：从 2129 行单文件到 uikit 库）
+
+把第三方参考版（苹果天气风格 2.5.1）的 `lib/ui.ts` 拆成可复用的 UI 库 `lib/uikit/`。
+那份文件里叠着两套界面：真正在跑的苹果风格只有 592 行，另有约 1100 行是已停用的旧界面。
+
+- **新增 `lib/uikit/`（32 个 .ts，共 843 行）**
+  - `style/` 16 段样式（base / hero / card / rain / alarm / aqi / hourly / icons / metrics /
+    week / empty / foot / detail / error / motion / info）+ `index.ts` 按固定顺序拼接。
+  - `cards/` 一张卡片一个文件：hero / rain / alarm / aqi / hourly / metrics / week。
+  - `detail/` 五个二级详情页：alert / wind / rain / weather / aqi。
+  - `util.ts` 纯工具（esc / 北京时间 / 天气码图标 / 蒲福风级 / UV 档位 / 概率完整性）。
+  - `panel.ts` 只做装配，`index.ts` 是入口（`panelCss` / `panelMarkup` / `errorPanelMarkup`）。
+- **逐字一致性有保证**：新增 `tools/uikit-verify.js`，用参考实现的编译产物当标准答案，
+  对样式 + 5 组数据 × 2 个时刻的面板 HTML + 失败面板做逐字节比对，**19 项全过**。
+- **死代码不进新库**：旧界面、参考里那两段未用样式、旧面板函数全部不搬。
+- **主工程零改动**：`lib/ui.ts` / `main.ts` 原样保留，`uikit` 尚未接入，可以随时切回。
+
+### 顺手堵掉一个门禁漏洞（重要）
+
+`lib/uikit/` 是**子目录**，而门禁只扫 `dist/lib/*.js`（不递归）——实测把内联 SVG 塞进
+`lib/uikit/cards/aqi.ts` 编译通过后，`verify_bundle.sh` **完全没检出**。已修：
+
+- `tools/verify_bundle.sh`：运行时文件清单改用 `find dist -name '*.js'` 递归收集，
+  四处 grep（原生 IO / 动态 require / process·eval / 内联 SVG）与语言检查同步改递归。
+- `selfcheck.js`：`[8] 合规` 组改递归收集 `dist/lib/**`；
+  require 白名单从「只认 `./` 开头」改为**按解析后的真实路径判断**（必须落在本包内且文件存在），
+  并先剥注释再扫（避免文档里的示例代码误报）。
+- 双向实测：合法嵌套（`../../core`）放行；越界（`../../../../etc/passwd`）被拦；
+  内联 SVG 注入子目录后 `verify_bundle` 报 WARN；恢复后 84 项全绿。
+- `tsconfig.json` 的 `include` 从 `lib/*.ts` 改为 `lib/**/*.ts`。
+
+### 复验
+
+`node tools/uikit-verify.js --ref=<参考>` → 19 项全过（逐字一致）；
+`bash tools/verify_bundle.sh` → `VERIFY OK`（递归扫到 42 个 .js）；
+selfcheck 84 项 · 回归 21/21 · review-tests 30 项 · lifecycle-tests 4 项 · weekly-tests 21 项。
+
 ## 未发布 · 2026-12-26（搜罗结果完整归档 + 过渡版预览）
 
 按产品负责人要求，把整场对话搜来的改进参考全部整理进 `docs/12-无限发散-项目全景思考.md`：
